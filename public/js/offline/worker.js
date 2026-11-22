@@ -17,14 +17,30 @@ self.addEventListener('install', (event) => {
   } catch {
     /* no static routes here: the fetch handler below passes API calls through */
   }
-  event.waitUntil(
-    (async () => {
-      const shell = await (await fetch('/api/shell', { cache: 'no-store' })).json();
-      const cache = await caches.open(CACHE);
-      await cache.addAll(shell.files.map((f) => new Request(f, { cache: 'reload' })));
-    })(),
-  );
+  event.waitUntil(keepShell());
 });
+
+/**
+ * Copy the app into this helper's cache, all of one version or not at all. The files are fetched one by one, and on a
+ * slow phone an update can land on the server in the middle: the kept copy would then mix old and new scripts, and a
+ * new script asking an old one for something it doesn't have yet stops the app ("Importing binding name … is not
+ * found"). So the version is checked before and after the copy; if it isn't this helper's, or it moved, nothing is
+ * kept and the install fails (the next visit registers the newer helper, which tries again).
+ */
+async function keepShell() {
+  const shell = async () => (await fetch('/api/shell', { cache: 'no-store' })).json();
+  const first = await shell();
+  if (VERSION !== 'dev' && first.version !== VERSION) throw new Error(`The server has a newer Atomix (${first.version}); its own helper keeps it.`);
+  const cache = await caches.open(CACHE);
+  try {
+    await cache.addAll(first.files.map((f) => new Request(f, { cache: 'reload' })));
+    const after = await shell();
+    if (after.version !== first.version) throw new Error('Atomix changed on the server while it was being kept; the next visit tries again.');
+  } catch (err) {
+    await caches.delete(CACHE);
+    throw err;
+  }
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(

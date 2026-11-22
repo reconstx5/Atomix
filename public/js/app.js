@@ -12,6 +12,7 @@ import { readNote, writeNote, clearNote, gateDecision, startGate, stopGate, reme
 import { showSplash, endSplash, pageReady } from './splash.js';
 import { accentRamp, onAccent } from './tint.js';
 import { registerWorker } from './offline/install.js';
+import { isModuleMismatch, recoverShell, browserDeps } from './offline/recover.js';
 import { downloads } from './offline/downloader.js';
 import { canDownloadHere } from './offline/ui.js';
 import { sync, keepSnapshot, readSnapshot, forgetSnapshot } from './offline/sync.js';
@@ -650,6 +651,8 @@ async function render() {
     // Wait a moment: if the page is going away this never runs, so no error page flashes up.
     if (err instanceof TypeError) await new Promise((resolve) => setTimeout(resolve, 400));
     if (token !== renderToken) return;
+    // Scripts from two versions of Atomix (a phone's kept copy): drop the copy and load once more from the server.
+    if (isModuleMismatch(err) && (await recoverShell(browserDeps(mediaPlaying())))) return;
     console.error(err);
     change.end();
     routeEnd();

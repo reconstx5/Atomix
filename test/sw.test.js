@@ -97,6 +97,56 @@ async function workerFetch(request, stored = new Blob(['abcdefghij'], { type: 'a
   return answered && (await answered);
 }
 
+/**
+ * The offline helper's install, run with a stand-in server whose /api/shell answers come from `versions` in turn
+ * (the app's files changing on disk while a slow phone copies them). Returns whether the install held and the caches.
+ */
+async function workerInstall(versions, { worker = 't' } = {}) {
+  const vm = await import('node:vm');
+  const text = await (await anon.raw('/sw.js')).text();
+  const handlers = {};
+  const stores = new Map();
+  const caches = {
+    open: async (name) => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const store = stores.get(name);
+      return { addAll: async (reqs) => reqs.forEach((r) => store.set(r.url, 'copied')), match: async () => null };
+    },
+    delete: async (name) => stores.delete(name),
+    keys: async () => [...stores.keys()],
+  };
+  let asked = 0;
+  const fetch = async (url) => {
+    if (String(url) !== '/api/shell') return new Response('file');
+    const version = versions[Math.min(asked++, versions.length - 1)];
+    return new Response(JSON.stringify({ version, files: ['/', '/js/app.js', '/js/components.js'] }));
+  };
+  const ctx = { self: { location: { href: `http://x/sw.js?v=${worker}`, origin: 'http://x' }, addEventListener: (n, f) => (handlers[n] = f) }, caches, fetch, Response, Request: class { constructor(url, init) { this.url = url; this.init = init; } }, URL, Headers, Map, Error, JSON, Promise };
+  vm.runInNewContext(text, ctx);
+  let work = null;
+  handlers.install({ waitUntil: (p) => (work = p) });
+  const held = await work.then(() => true, () => false);
+  return { held, caches: [...stores.keys()], asked };
+}
+
+test('the offline helper keeps the app only when its files stayed the same version while they were copied', async () => {
+  const steady = await workerInstall(['t', 't']);
+  assert.equal(steady.held, true);
+  assert.deepEqual(steady.caches, ['atomix-shell-t']);
+  // An update landed mid-copy: some files are the old version, some the new. The install must fail (the browser tries
+  // again later) and leave no half-old, half-new cache behind for the pages to load mismatched scripts from.
+  const moved = await workerInstall(['t', 'u']);
+  assert.equal(moved.held, false, 'a mixed copy is never kept');
+  assert.deepEqual(moved.caches, []);
+});
+
+test('the offline helper never keeps another version of the app under its own name', async () => {
+  // Registered as version t, but the server has moved on to u: the newer helper is the one to keep it.
+  const stale = await workerInstall(['u', 'u'], { worker: 't' });
+  assert.equal(stale.held, false);
+  assert.deepEqual(stale.caches, []);
+});
+
 test('a typed address under /offline/ is refused; the player\'s own fetches still get the file', async () => {
   const typed = await workerFetch({ url: 'http://x/offline/1/7.mp3', mode: 'navigate' });
   assert.equal(typed.status, 404);
