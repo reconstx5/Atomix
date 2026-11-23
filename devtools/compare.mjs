@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { routeItems, FIXTURE_PAGES } from './item-fixtures.mjs';
 import { ids as musicIds, MUSIC_PAGES, routeMusicQuiet, stopMusic } from './music-fixtures.mjs';
+import { routeSettings, SETTINGS_PAGES, FIXED_NOW } from './settings-fixtures.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const BASE = process.env.BASE;
 const [mode, a, b] = process.argv.slice(2);
@@ -25,8 +26,13 @@ let musicEntries = null; // MUSIC=1: { name, path, play, after }, once the ids a
 // Whitespace inside style="..." is evened out (a style set as a string and one set from script differ only in spacing).
 const evenStyles = (html) => html.replace(/ style="([^"]*)"/g, (m, v) => ` style="${v.replace(/\s*([:;])\s*/g, '$1').replace(/;$/, '').trim()}"`);
 const name = (t, s, p) => `${t}-${s}-${p.replace(/[#/?=&]+/g, '_')}`;
+// SETTINGS=1: the Settings tabs on made-up data (settings-fixtures.mjs), as an admin, a viewer and a Kids profile, each
+// tab pictured whole (one picture per screenful, `<name>-1.png`, `-2.png` …, at most 20).
+const SETTINGS = process.env.SETTINGS === '1';
 
-if (mode === 'capture') {
+if (mode === 'capture' && SETTINGS) {
+  await captureSettings(a);
+} else if (mode === 'capture') {
   fs.mkdirSync(a, { recursive: true });
   const browser = await chromium.launch();
   for (const theme of THEMES) {
@@ -90,8 +96,15 @@ if (mode === 'capture') {
   await browser.close();
 } else if (mode === 'diff') {
   const { execSync } = await import('node:child_process');
-  if (MUSIC) process.env.TOLERANCE ||= '3'; // a blurred backdrop or a scaled cover can be a step or two off between two runs (a real change is far more)
+  if (MUSIC || SETTINGS) process.env.TOLERANCE ||= '3'; // a blurred backdrop or a scaled cover can be a step or two off between two runs (a real change is far more)
   let bad = 0;
+  const imgSame = (x, y) => {
+    try {
+      return execSync(`${process.env.PYTHON || 'python'} "${fileURLToPath(new URL('./imgdiff.py', import.meta.url))}" "${x}" "${y}"`).toString().trim() === 'same';
+    } catch {
+      return false;
+    }
+  };
   // Whether a picture had finished loading when the page was read (loaded, is-instant) is timing, not markup.
   const settle = (t) => t.replace(/class="art art-(\w+)[^"]*"/g, 'class="art art-$1"');
   for (const f of fs.readdirSync(a).filter((f) => f.endsWith('.html'))) {
@@ -102,12 +115,168 @@ if (mode === 'capture') {
       console.log(`MARKUP DIFFERS ${f}`);
       try { execSync(`diff "${path.join(a, f)}" "${path.join(b, f)}" | head -${process.env.LINES || 12}`, { stdio: 'inherit', shell: process.env.SHELL || 'bash' }); } catch {}
     }
+    if (SETTINGS) continue; // its pictures (several per page) are compared below
     const png = f.replace('.html', '.png');
     // Pictures: every pixel but the clock corner (top right).
-    let same = false;
-    try { same = execSync(`${process.env.PYTHON || 'python'} "${fileURLToPath(new URL('./imgdiff.py', import.meta.url))}" "${path.join(a, png)}" "${path.join(b, png)}"`).toString().trim() === 'same'; } catch {}
-    if (!same) { bad++; console.log(`PICTURE DIFFERS ${png}`); }
+    if (!imgSame(path.join(a, png), path.join(b, png))) { bad++; console.log(`PICTURE DIFFERS ${png}`); }
+  }
+  if (SETTINGS) {
+    // Every picture on either side: a tab grown or shrunk by a screenful shows as a missing picture.
+    const pngs = [...new Set([a, b].flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.png'))))].sort();
+    for (const png of pngs) {
+      const [x, y] = [path.join(a, png), path.join(b, png)];
+      if (!fs.existsSync(x) || !fs.existsSync(y)) { bad++; console.log(`PICTURE MISSING ${png} (in ${fs.existsSync(x) ? b : a})`); continue; }
+      if (!imgSame(x, y)) { bad++; console.log(`PICTURE DIFFERS ${png}`); }
+    }
+    for (const f of fs.readdirSync(b).filter((f) => f.endsWith('.html') && !fs.existsSync(path.join(a, f)))) { bad++; console.log(`MARKUP MISSING ${f} (in ${a})`); }
   }
   for (const f of fs.readdirSync(b).filter((f) => f.startsWith('errors-'))) { const t = fs.readFileSync(path.join(b, f), 'utf8'); if (t) { bad++; console.log(`ERRORS ${f}: ${t.slice(0, 300)}`); } }
   console.log(bad ? `${bad} differences` : 'all pages match');
+}
+
+/**
+ * SETTINGS=1 capture: per theme and size, per person (admin = dallas, viewer = guest, kids = guest's Kids profile), a
+ * fresh signed-in context with that profile's look reset; per page the made-up answers, the fixed clock, the page,
+ * and once it has settled (the tab drawn, no request on its way, nothing still saying it is loading) its markup and
+ * one picture per screenful. `PAGES=name,name` captures only those SETTINGS_PAGES entries.
+ */
+async function captureSettings(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const PEOPLE = { admin: { user: 'dallas', password: 'atomix-dev-1' }, viewer: { user: 'guest', password: 'atomix-dev-guest', profile: 'guest' }, kids: { user: 'guest', password: 'atomix-dev-guest', profile: 'Kids' } };
+  // Every look pref back to its default, so a check that changed one (accent, glass, text size…) doesn't show here.
+  const LOOK = ['accent', 'glass', 'contrast', 'textScale', 'oled', 'reduceEffects', 'cardPreviews', 'levelVolume', 'autoplayNext', 'skipIntros', 'quality', 'subtitleSize', 'subtitleLanguage', 'audioLanguage', 'spokenBack', 'spokenForward', 'pinnedLibraries'];
+  const pages = process.env.PAGES ? SETTINGS_PAGES.filter((p) => process.env.PAGES.split(',').includes(p.name)) : SETTINGS_PAGES;
+  // Pictures per tab, at most: the longest today is the Kids profile's (one tab, so the tab sits in the narrow column)
+  // at 16 screenfuls on a desktop; a phone's Profile is about 11.
+  const CAP = 20;
+  const browser = await chromium.launch();
+  const started = Date.now();
+  let count = 0;
+  let pictures = 0;
+  for (const theme of THEMES) {
+    for (const [size, [w, h]] of Object.entries(SIZES)) {
+      if (size === 'phone' && !['orbit', 'arctic', 'midnight'].includes(theme)) continue;
+      const errors = [];
+      for (const who of Object.keys(PEOPLE)) {
+        const mine = pages.filter((p) => p.who === who);
+        if (!mine.length) continue;
+        const person = PEOPLE[who];
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: 'reduce', isMobile: size === 'phone', hasTouch: size === 'phone', serviceWorkers: 'block' });
+        const login = await ctx.request.post(`${BASE}/api/auth/login`, { data: { username: person.user, password: person.password } });
+        if (!login.ok()) throw new Error(`Couldn't sign in as ${person.user} (${login.status()}): run devtools/item-users.mjs first.`);
+        if (person.profile) {
+          const list = await (await ctx.request.get(`${BASE}/api/profiles`)).json();
+          const p = list.find((x) => x.name === person.profile);
+          if (!p) throw new Error(`No profile called ${person.profile}: run devtools/item-users.mjs first.`);
+          await ctx.request.post(`${BASE}/api/profiles/${p.id}/select`, { data: {} });
+        }
+        const prefs = Object.fromEntries(LOOK.map((k) => [k, null]));
+        await ctx.request.patch(`${BASE}/api/me`, { data: { prefs: { ...prefs, theme, reduceMotion: true, pinnedLibraries: who === 'admin' ? [2, 1] : null }, displayName: person.user } });
+        const status = await (await ctx.request.get(`${BASE}/api/status`)).json();
+        // This tab has already picked its profile (no splash, no "Who's watching?").
+        await ctx.addInitScript(({ id, now }) => {
+          try {
+            sessionStorage.setItem('atomix-gate', JSON.stringify({ profileId: id, lastActive: now }));
+          } catch {}
+        }, { id: status.profile.id, now: FIXED_NOW });
+        for (const entry of mine) {
+          const page = await ctx.newPage();
+          page.on('pageerror', (e) => errors.push(`${entry.name}: ${e}`));
+          const inflight = new Set();
+          page.on('request', (r) => /\/api\//.test(r.url()) && inflight.add(r));
+          page.on('requestfinished', (r) => inflight.delete(r));
+          page.on('requestfailed', (r) => inflight.delete(r));
+          await page.clock.setFixedTime(FIXED_NOW);
+          await routeSettings(page, entry.variant);
+          await page.goto(`${BASE}/${entry.path}`);
+          const problem = await settled(page, inflight);
+          if (problem) errors.push(`${entry.name}: ${problem}`);
+          const file = `${theme}-${size}-${entry.name}`;
+          const html = await page.evaluate(() => {
+            const m = document.querySelector('main').cloneNode(true);
+            // Random ids (f-…, t-…, c-…, accent-…) renumbered in order of appearance, their suffixes kept.
+            const seen = new Map();
+            const renumber = (token) =>
+              token.replace(/^((?:f|t|c|accent)-[a-z0-9]+)/, (base) => {
+                if (!seen.has(base)) seen.set(base, `${base.split('-')[0]}-${seen.size + 1}`);
+                return seen.get(base);
+              });
+            for (const el of [m, ...m.querySelectorAll('*')]) {
+              for (const attr of ['id', 'for', 'aria-describedby', 'aria-labelledby']) {
+                const v = el.getAttribute(attr);
+                if (v) el.setAttribute(attr, v.split(/\s+/).map(renumber).join(' '));
+              }
+            }
+            return m.outerHTML.replace(/\?v=\d+/g, '?v=X').replace(/ style=""/g, '');
+          });
+          fs.writeFileSync(path.join(dir, `${file}.html`), evenStyles(html).replace(/></g, '>\n<'));
+          // On a phone the tab chips are a row that today's page centres on the chosen chip in the frame after it draws;
+          // Orbit's measure there lands one of two places (129 or 154 px in), so the row is masked in phone pictures
+          // (its markup is still compared, and settings-fn.mjs checks the chosen chip is in view).
+          // The whole tab: the page's scroller (the first scrolling box around the tab, else the page), a screenful at a time.
+          const tops = await page.evaluate((CAP) => {
+            let sc = null;
+            for (let el = document.querySelector('main .settings-content'); el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+              const o = getComputedStyle(el).overflowY;
+              if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+                sc = el;
+                break;
+              }
+            }
+            sc ||= document.scrollingElement;
+            window.__captureScroller = sc;
+            const max = Math.max(0, sc.scrollHeight - sc.clientHeight);
+            const out = [];
+            for (let top = 0; top < max && out.length < CAP; top += sc.clientHeight) out.push(top);
+            if (out.length < CAP) out.push(max);
+            return { out, screens: Math.ceil(sc.scrollHeight / sc.clientHeight) };
+          }, CAP).then((r) => {
+            if (r.screens > CAP) console.log(`${file}: ${r.screens} screenfuls, the first ${CAP} pictured`);
+            return r.out;
+          });
+          for (let i = 0; i < tops.length; i++) {
+            await page.evaluate((top) => window.__captureScroller.scrollTo({ top, behavior: 'instant' }), tops[i]);
+            await page.waitForTimeout(i ? 300 : 100);
+            await page.screenshot({ path: path.join(dir, `${file}-${i + 1}.png`), animations: 'disabled', mask: [page.locator('.nav-clock, .orbit-clock, time, .ends-at'), ...(size === 'phone' ? [page.locator('main .settings-tabs')] : [])] });
+            pictures++;
+          }
+          count++;
+          await page.close();
+        }
+        await ctx.close();
+      }
+      fs.writeFileSync(path.join(dir, `errors-${theme}-${size}.txt`), errors.join('\n'));
+      console.log(`${theme} ${size}: done (${Math.round((Date.now() - started) / 1000)} s)`);
+    }
+  }
+  await browser.close();
+  console.log(`${count} pages, ${pictures} pictures in ${Math.round((Date.now() - started) / 1000)} s`);
+}
+
+/**
+ * Wait until a Settings page has settled, judged by what a person can see and by its requests: the tab drawn, no API
+ * request on its way for 700 ms, and no card still saying it is loading. Returns a sentence when it didn't settle.
+ */
+async function settled(page, inflight) {
+  try {
+    await page.waitForSelector('main .settings-content > *', { timeout: 15000 });
+  } catch {
+    return 'the tab never showed';
+  }
+  const t0 = Date.now();
+  let quiet = Date.now();
+  while (Date.now() - quiet < 700) {
+    if (Date.now() - t0 > 15000) return `requests still going after 15 s: ${[...inflight].map((r) => r.url()).join(', ')}`;
+    await page.waitForTimeout(100);
+    if (inflight.size) quiet = Date.now();
+  }
+  try {
+    await page.waitForFunction(() => !/Loading…|Looking for devices…/.test(document.querySelector('main').innerText), null, { timeout: 8000 });
+    await page.waitForFunction(() => ![...document.querySelectorAll('main code')].some((c) => c.textContent.trim() === '…'), null, { timeout: 8000 });
+  } catch {
+    return 'a card still says it is loading';
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300);
+  return null;
 }
