@@ -1,0 +1,327 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  TABS, visibleTabs, pickTab, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
+  loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
+  serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
+  scanLine, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun,
+} from '../public/js/settings-rules.js';
+
+// The tabs pass timeAgo; here a stand-in that shows what it was given.
+const ago = (ms) => `ago(${ms})`;
+
+// ---- Tabs ----
+test('the tabs list is today\'s, in order', () => {
+  assert.deepEqual(TABS, [
+    { id: 'profile', label: 'Profile', icon: 'user' },
+    { id: 'profiles', label: 'Household', icon: 'users', adult: true },
+    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', admin: true },
+    { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
+    { id: 'users', label: 'Users', icon: 'users', admin: true },
+    { id: 'plugins', label: 'Plugins', icon: 'addons', admin: true },
+    { id: 'live', label: 'Live TV', icon: 'live', admin: true, live: true },
+    { id: 'activity', label: 'Activity', icon: 'list', admin: true },
+    { id: 'server', label: 'Server', icon: 'server', admin: true },
+  ]);
+});
+test('who sees which tabs', () => {
+  const ids = (o) => visibleTabs(o).map((t) => t.id);
+  assert.deepEqual(ids({ admin: true, kids: false, live: true }), ['profile', 'profiles', 'dashboard', 'libraries', 'users', 'plugins', 'live', 'activity', 'server']);
+  assert.deepEqual(ids({ admin: true, kids: false, live: false }), ['profile', 'profiles', 'dashboard', 'libraries', 'users', 'plugins', 'activity', 'server']);
+  assert.deepEqual(ids({ admin: false, kids: false, live: true }), ['profile', 'profiles']);
+  assert.deepEqual(ids({ admin: false, kids: true, live: true }), ['profile']);
+  assert.deepEqual(ids({ admin: true, kids: true, live: true }).includes('profiles'), false); // a Kids profile never gets Household
+});
+test('a tab you may not open sends you to the first', () => {
+  const tabs = visibleTabs({ admin: false, kids: false, live: false });
+  assert.deepEqual(pickTab(tabs, 'server'), { tab: tabs[0], redirect: true });
+  assert.deepEqual(pickTab(tabs, undefined), { tab: tabs[0], redirect: false });
+  assert.deepEqual(pickTab(tabs, 'profiles'), { tab: tabs[1], redirect: false });
+});
+
+// ---- Constants moved unchanged ----
+test('the constants are today\'s', () => {
+  assert.deepEqual(KIDS_LEVELS, [
+    [5, 'Little kids — G only'],
+    [10, 'Kids — up to PG'],
+    [13, 'Pre-teens — up to 13 (PG-13, R13, 12A)'],
+    [16, 'Teens — up to 16 (M, R16, 15)'],
+  ]);
+  assert.deepEqual(LIBRARY_ICON, { movies: 'film', tv: 'tv', music: 'music', podcasts: 'mic', audiobooks: 'book', books: 'book', comics: 'book' });
+  assert.deepEqual(LIBRARY_NOUN, { movies: 'movies', tv: 'shows', music: 'albums', podcasts: 'podcasts', audiobooks: 'books', books: 'books', comics: 'comics' });
+  assert.deepEqual(SERVER_KINDS, [['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'], ['atomix', 'Atomix']]);
+});
+
+// ---- Load problems ----
+test('a list that is not a list is a load problem, not a crash', () => {
+  for (const v of [null, undefined, '', {}, 0]) assert.throws(() => asList(v), LoadProblem);
+  assert.deepEqual(asList([]), []);
+  for (const v of [null, undefined, [], 'x']) assert.throws(() => asObject(v), LoadProblem);
+});
+test('a good list or object comes back as it is', () => {
+  const list = [1, 2];
+  const obj = { a: 1 };
+  assert.equal(asList(list), list);
+  assert.equal(asObject(obj), obj);
+  assert.ok(new LoadProblem() instanceof Error);
+});
+test('load problems are sentences', () => {
+  assert.equal(loadProblem(new LoadProblem(), 'your libraries'), "Atomix didn't get your libraries from the server. Try again in a moment.");
+  assert.equal(loadProblem(new TypeError('Failed to fetch'), 'the people'), "Can't reach the Atomix server. Check it's still running, then try again.");
+  assert.equal(loadProblem(Object.assign(new Error('The database is busy.'), { status: 500 }), 'the people'), 'The database is busy.');
+  assert.equal(loadProblem(new TypeError("null is not an object (evaluating 'libraries.map')"), 'your libraries'), "Atomix didn't get your libraries from the server. Try again in a moment.");
+});
+test('load problems: other network wordings, and errors with no status', () => {
+  for (const m of ['NetworkError when attempting to fetch resource.', 'Load failed', 'network request failed']) {
+    assert.equal(loadProblem(new TypeError(m), 'the plugins'), "Can't reach the Atomix server. Check it's still running, then try again.");
+  }
+  assert.equal(loadProblem(new Error('boom'), 'the plugins'), "Atomix didn't get the plugins from the server. Try again in a moment.");
+  assert.equal(loadProblem(Object.assign(new Error('Not allowed.'), { status: 403 }), 'the plugins'), 'Not allowed.');
+  assert.equal(loadProblem(undefined, 'the plugins'), "Atomix didn't get the plugins from the server. Try again in a moment.");
+});
+test('what each tab calls its answer', () => {
+  assert.deepEqual(WHAT, {
+    household: 'the profiles', dashboard: 'the dashboard', libraries: 'your libraries', users: 'the people',
+    plugins: 'the plugins', live: 'the server settings', activity: 'the activity', server: 'the server settings',
+  });
+});
+
+// ---- Focus ----
+test('focus after Pin, Move up, Move down', () => {
+  assert.equal(menuFocusAfter('pin', [1, 2, 3], 2), 'pin');
+  assert.equal(menuFocusAfter('Move up', [1, 2, 3], 2), 'Move up');
+  assert.equal(menuFocusAfter('Move down', [1, 2, 3], 2), 'Move down');
+  // Moved to the top: Move up is disabled now, so the switch takes the focus.
+  assert.equal(menuFocusAfter('Move up', [2, 1, 3], 2), 'pin');
+  // Moved to the bottom: Move down is disabled now.
+  assert.equal(menuFocusAfter('Move down', [1, 3, 2], 2), 'pin');
+  // Only one pinned: both are disabled.
+  assert.equal(menuFocusAfter('Move up', [2], 2), 'pin');
+  assert.equal(menuFocusAfter('Move down', [2], 2), 'pin');
+  // Not pinned any more: both are disabled.
+  assert.equal(menuFocusAfter('Move up', [1, 3], 2), 'pin');
+});
+test('focus after a row goes', () => {
+  assert.equal(focusAfterRemove([1, 2, 3], 2), 3);
+  assert.equal(focusAfterRemove([1, 2, 3], 3), 2);
+  assert.equal(focusAfterRemove([7], 7), null);
+  assert.equal(focusAfterRemove([1, 2, 3], 1), 2);
+  assert.equal(focusAfterRemove([1, 2], 9), null);
+});
+
+// ---- Accent ----
+test('accent field', () => {
+  assert.equal(parseHex('3A7BFF'), '#3a7bff');
+  assert.equal(parseHex(' #abc '), '#aabbcc');
+  for (const v of ['', '#12', 'zzzzzz', '#1234567']) assert.equal(parseHex(v), null);
+  assert.equal(parseHex('#3a7bff'), '#3a7bff');
+  assert.equal(parseHex(null), null);
+});
+
+// ---- Sentences ----
+test('plural words', () => {
+  assert.equal(countNoun(0, 'title', 'titles'), 'titles');
+  assert.equal(countNoun(1, 'title', 'titles'), 'title');
+  assert.equal(countNoun(2, 'title', 'titles'), 'titles');
+});
+test('a profile row\'s summary', () => {
+  assert.equal(profileSummary({ isPrimary: true, kids: true, maxAge: 10, hasPin: true, libraries: [1, 2] }), 'Main profile · Kids · Kids — up to PG · PIN set · 2 libraries');
+  assert.equal(profileSummary({}), 'Standard profile');
+  assert.equal(profileSummary({ libraries: null }), 'Standard profile');
+  assert.equal(profileSummary({ libraries: [] }), '0 libraries');
+  assert.equal(profileSummary({ libraries: [4] }), '1 library');
+  assert.equal(profileSummary({ kids: true, maxAge: 16 }), 'Kids · Teens — up to 16 (M, R16, 15)');
+  assert.equal(profileSummary({ kids: true, maxAge: 7 }), 'Kids · up to age 7'); // a level the list doesn't know
+  assert.equal(profileSummary({ kids: false, maxAge: 10, hasPin: true }), 'PIN set'); // the level only shows on a Kids profile
+});
+test('a library\'s caption', () => {
+  const local = { type: 'movies', count: 12, lastScan: 111 };
+  assert.equal(libraryCaption(local, new Set(), ago), '12 movies · last scanned ago(111)');
+  assert.equal(libraryCaption({ type: 'tv', count: 1, lastScan: 5 }, new Set(), ago), '1 shows · last scanned ago(5)');
+  assert.equal(libraryCaption({ type: 'weird', count: 3, lastScan: 5 }, new Set(), ago), '3 items · last scanned ago(5)');
+  const remote = { id: 9, serverId: 2, serverName: 'Attic Jelly', type: 'music', count: 40, lastScan: 7 };
+  assert.equal(libraryCaption(remote, new Set(), ago), 'On Attic Jelly · 40 albums · synced ago(7)');
+  assert.equal(libraryCaption(remote, new Set([9]), ago), 'No longer on Attic Jelly · 40 albums kept');
+  assert.equal(libraryCaption(remote, new Set([8]), ago), 'On Attic Jelly · 40 albums · synced ago(7)');
+  assert.equal(libraryCaption(remote, true, ago), 'No longer on Attic Jelly · 40 albums kept'); // a plain yes works too
+  assert.equal(libraryCaption(local, true, ago), '12 movies · last scanned ago(111)'); // a local library is never "gone"
+});
+test('a connected server\'s state', () => {
+  assert.deepEqual(serverState({ status: 'unauthorized', name: 'A' }, ago), { text: 'Sign in again', bad: true });
+  assert.deepEqual(serverState({ status: 'unreachable', name: 'Attic Jelly' }, ago), { text: "Can't reach Attic Jelly", bad: true });
+  assert.deepEqual(serverState({ status: 'ok', name: 'A', lastSync: 50 }, ago), { text: 'Synced ago(50)', bad: false });
+  assert.deepEqual(serverState({ name: 'A', lastSync: 0 }, ago), { text: 'Not synced yet', bad: false });
+  assert.deepEqual(serverState({ name: 'A', lastSync: null }, ago), { text: 'Not synced yet', bad: false });
+});
+test('a connected server\'s line and its "no longer on" note', () => {
+  const s = { kind: 'plex', url: 'https://10.0.0.5:32400', name: 'Den', libraries: [{ name: 'Films' }, { name: 'Shows', gone: true }], relay: true };
+  assert.equal(serverLine(s), 'Plex · 10.0.0.5:32400 · Films, Shows · via Plex relay (slow)');
+  assert.equal(serverLine({ kind: 'emby', url: 'http://a.local', name: 'X', libraries: [] }), 'Emby · a.local · no libraries added');
+  assert.equal(serverLine({ kind: 'odd', url: 'http://a.local', name: 'X', libraries: [] }), 'odd · a.local · no libraries added'); // an unknown kind shows as it is
+  assert.equal(serverGone(s), ' · No longer on Den: Shows');
+  assert.equal(serverGone({ name: 'Den', libraries: [{ name: 'Films' }] }), '');
+  assert.equal(serverGone({ name: 'Den', libraries: [{ name: 'A', gone: true }, { name: 'B', gone: true }] }), ' · No longer on Den: A, B');
+});
+test('the library scan line', () => {
+  assert.equal(scanLine({ running: true, library: 'Movies', phase: 'reading', done: 3, total: 10 }, ago), 'Scanning Movies: reading (3/10)');
+  assert.equal(scanLine({ running: true, library: 'Movies', phase: 'reading', done: 3, total: 0 }, ago), 'Scanning Movies: reading (3/?)');
+  assert.equal(scanLine({ running: false, finishedAt: 99 }, ago), 'Idle. Last scan finished ago(99).');
+  assert.equal(scanLine({ running: false, finishedAt: 99, error: 'disk gone' }, ago), 'Idle. Last scan finished ago(99) with an error: disk gone.');
+});
+
+// ---- Background tasks ----
+test('what the background jobs are doing now', () => {
+  const idle = { queued: {}, failed: [] };
+  assert.equal(backgroundNow({ ...idle, running: { job: 'previews', title: 'Alien' } }), 'Making seek-bar previews for Alien.');
+  assert.equal(backgroundNow({ ...idle, running: { job: 'thumb', title: 'A' } }), 'Making a thumbnail for A.');
+  assert.equal(backgroundNow({ ...idle, running: { job: 'clip', title: 'A' } }), 'Making a preview clip for A.');
+  assert.equal(backgroundNow({ ...idle, running: { job: 'lyrics', title: 'A' } }), 'Reading the lyrics in A.');
+  assert.equal(backgroundNow({ ...idle, running: { job: 'subtitles', title: 'A' } }), 'Reading the subtitles in A.');
+  assert.equal(backgroundNow({ ...idle, running: { job: 'intros', title: 'A' } }), 'Finding intros in A.');
+  assert.equal(backgroundNow({ ...idle, running: { job: 'mystery', title: 'A' } }), 'Working on A.');
+  assert.equal(backgroundNow({ ...idle, paused: 'converting' }), 'Paused while someone watches a video the server is converting.');
+  assert.equal(backgroundNow({ ...idle, paused: 'no-ffmpeg' }), 'Waiting for ffmpeg. Install it to make previews and find intros.');
+  assert.equal(backgroundNow({ ...idle, paused: 'disabled' }), 'Both are turned off in Server settings.');
+  assert.equal(backgroundNow(idle), 'Nothing running right now.');
+  assert.equal(backgroundNow({ ...idle, paused: 'something-new' }), 'Nothing running right now.');
+});
+test('what the background jobs are waiting for', () => {
+  assert.equal(backgroundWaiting({ queued: {} }), ''); // an empty list says nothing
+  assert.equal(backgroundWaiting({ queued: { previews: 0, intros: 0 } }), '');
+  assert.equal(backgroundWaiting({ queued: { previews: 1 } }), '1 title waiting for previews.');
+  assert.equal(
+    backgroundWaiting({ queued: { previews: 2, intros: 1, thumbs: 3, clips: 1, lyrics: 2, subtitles: 1 } }),
+    '2 titles waiting for previews, 1 season waiting for an intro check, 3 extras waiting for a thumbnail, 1 title waiting for a preview clip, 2 songs waiting for a lyrics check, 1 title waiting for a subtitle check.',
+  );
+  assert.equal(backgroundWaiting({ queued: { intros: 2, thumbs: 1, lyrics: 1, clips: 2, subtitles: 2 } }), '2 seasons waiting for an intro check, 1 extra waiting for a thumbnail, 2 titles waiting for a preview clip, 1 song waiting for a lyrics check, 2 titles waiting for a subtitle check.');
+});
+test('the name of a failed job', () => {
+  assert.equal(failedJobName({ job: 'previews' }), 'previews');
+  assert.equal(failedJobName({ job: 'clip' }), 'preview clip');
+  assert.equal(failedJobName({ job: 'intros' }), 'intro check');
+  assert.equal(failedJobName({ job: 'anything else' }), 'intro check');
+  assert.equal(failedJobName('clip'), 'preview clip'); // the job's name alone works too
+});
+
+// ---- Plugins ----
+test('what a plugin provides', () => {
+  assert.deepEqual(providesChips({ provides: { sources: [], homeRows: [], metadata: [], routes: [] } }), []);
+  assert.deepEqual(
+    providesChips({ provides: { sources: ['Radio'], subtitles: ['OpenSubs'], homeRows: ['Trending'], metadata: ['Anime'], routes: ['/a'] } }),
+    ['Source: Radio', 'Subtitles: OpenSubs', 'Home row: Trending', 'Metadata: Anime', '1 API route'],
+  );
+  assert.deepEqual(providesChips({ provides: { sources: [], homeRows: [], metadata: [], routes: ['/a', '/b'] } }), ['2 API routes']);
+  assert.deepEqual(providesChips({ provides: { sources: ['A', 'B'], homeRows: [], metadata: [], routes: [] } }), ['Source: A', 'Source: B']); // no subtitles key at all
+});
+test('a live source on a plugin card', () => {
+  assert.equal(liveSourceText(undefined, ago), null);
+  assert.equal(liveSourceText(null, ago), null);
+  assert.equal(liveSourceText({}, ago), null); // not set up yet
+  assert.deepEqual(liveSourceText({ lastRefresh: 5 }, ago), { line: 'Last refresh: ago(5)', unmatched: null, radio: null });
+  assert.deepEqual(liveSourceText({ lastRefresh: 5, summary: '40 channels' }, ago), { line: 'Last refresh: ago(5) · 40 channels', unmatched: null, radio: null });
+  assert.deepEqual(liveSourceText({ error: 'No answer' }, ago), { line: 'Not refreshed yet', unmatched: null, radio: null });
+  const names = Array.from({ length: 22 }, (_, i) => `C${i + 1}`);
+  const out = liveSourceText({ lastRefresh: 5, unmatched: ['A', 'B'], unmatchedRadio: { count: 3, names: ['R1', 'R2', 'R3'] } }, ago);
+  assert.deepEqual(out.unmatched, { summary: 'Channels without guide (2)', text: 'A, B' });
+  assert.deepEqual(out.radio, { summary: 'Radio without guide (3)', text: 'R1, R2, R3' });
+  const long = liveSourceText({ lastRefresh: 5, unmatched: names, unmatchedRadio: { count: 25, names: names.slice(0, 20) } }, ago);
+  assert.equal(long.unmatched.summary, 'Channels without guide (22)');
+  assert.equal(long.unmatched.text, `${names.slice(0, 20).join(', ')} and 2 more`);
+  assert.equal(long.radio.text, `${names.slice(0, 20).join(', ')} and 5 more`);
+  assert.equal(liveSourceText({ lastRefresh: 5, unmatched: names.slice(0, 20) }, ago).unmatched.text, names.slice(0, 20).join(', ')); // exactly 20: no "more"
+});
+
+// ---- Server tab ----
+test('a cast device\'s line', () => {
+  assert.equal(castDeviceLine({ id: 'cc:1', kind: 'chromecast', model: 'Chromecast Ultra', busy: true }), 'Chromecast · Chromecast Ultra · In use');
+  assert.equal(castDeviceLine({ id: 'upnp:1', kind: 'dlna' }), 'DLNA TV');
+  assert.equal(castDeviceLine({ id: 'manual:1', kind: 'dlna', model: 'Bravia' }), 'DLNA TV · Bravia · Added by address');
+  assert.equal(castDeviceLine({ id: 'env:1', kind: 'chromecast' }), 'Chromecast · From ATOMIX_CAST_DEVICES');
+});
+test('hardware encoder labels', () => {
+  assert.deepEqual(hwLabel('nvenc', 'NVIDIA NVENC', 'h264_nvenc', ['h264_nvenc', 'libx264']), ['nvenc', 'NVIDIA NVENC']);
+  assert.deepEqual(hwLabel('qsv', 'Intel Quick Sync', 'h264_qsv', ['h264_nvenc']), ['qsv', 'Intel Quick Sync (not detected)']);
+  assert.deepEqual(hwLabel('qsv', 'Intel Quick Sync', 'h264_qsv', []), ['qsv', 'Intel Quick Sync (not detected)']); // ffmpeg not found
+  assert.deepEqual(hwLabel('none', 'None — CPU (libx264)', undefined, []), ['none', 'None — CPU (libx264)']); // no encoder named: never "not detected"
+});
+
+// ---- Live TV ----
+test('the recording form\'s check', () => {
+  assert.equal(liveFormProblem({ pre: '2', post: '5' }), null);
+  assert.equal(liveFormProblem({ pre: '0', post: '0' }), null);
+  assert.deepEqual(liveFormProblem({ pre: '', post: '5' }), { message: 'Start early and End late need a number of minutes', field: 'pre' });
+  assert.deepEqual(liveFormProblem({ pre: '2', post: '  ' }), { message: 'Start early and End late need a number of minutes', field: 'post' });
+  assert.deepEqual(liveFormProblem({ pre: 'abc', post: '' }), { message: 'Start early and End late need a number of minutes', field: 'pre' }); // the first bad one
+  assert.deepEqual(liveFormProblem({ pre: '2', post: 'x' }), { message: 'Start early and End late need a number of minutes', field: 'post' });
+});
+test('which field a server message is about', () => {
+  assert.equal(liveErrorField('Start early must be 0 to 30 minutes'), 'pre');
+  assert.equal(liveErrorField('End late is too big'), 'pre'); // today's code sends all minute messages to the first field
+  assert.equal(liveErrorField('That folder is not writable'), 'dir');
+  assert.equal(liveErrorField("Couldn't make that folder"), 'dir');
+});
+test('what Live TV sends', () => {
+  assert.deepEqual(livePayload({ dir: '  D:\\Rec  ', pre: '2', post: '5' }), { recordingsDir: 'D:\\Rec', recordPre: 2, recordPost: 5 });
+  assert.deepEqual(livePayload({ dir: '', pre: '0', post: '60' }), { recordingsDir: '', recordPre: 0, recordPost: 60 });
+});
+
+// The made-up /api/admin/settings answer in devtools/settings-fixtures.mjs, as the Server form's fields hold it:
+// numbers and choices as typed text, switches as true/false.
+const formValues = {
+  serverName: 'Attic server',
+  loginMessage: 'Welcome home. Ask Sam for an account.',
+  defaultTheme: 'orbit',
+  scanIntervalMinutes: '120',
+  remoteSyncHours: '12',
+  thumbCacheMB: '4096',
+  tmdbApiKey: 'made-up-tmdb-key-0000',
+  metadataLanguage: 'en-NZ',
+  ratingCountry: 'NZ',
+  transcodingEnabled: true,
+  hwAccel: 'nvenc',
+  x264Preset: 'veryfast',
+  maxTranscodes: '2',
+  maxSoftwareHeight: '1080',
+  defaultQuality: 'original',
+  pickerIdleMinutes: '60',
+  podcastCheckHours: '4',
+  vaapiDevice: '/dev/dri/renderD128',
+  previewsEnabled: true,
+  cardClips: false,
+  introDetection: true,
+  communityTimestamps: true,
+  onlineTrailers: true,
+  onlineLyrics: false,
+  quickConnect: true,
+  downloadsEnabled: true,
+  downloadsDir: 'E:\\Atomix downloads',
+  downloadsCacheGb: '80',
+  downloadQuality: '720',
+  downloadOfflineDays: '30',
+  downloadDeviceGb: '16',
+  castEnabled: true,
+  castBaseUrl: '',
+  lastfmApiKey: 'made-up-lastfm-key-0000',
+  lastfmSecret: 'made-up-lastfm-secret-0000',
+};
+test('an untouched Server form sends what today\'s page sends', () => {
+  const recorded = JSON.parse(readFileSync(new URL('../devtools/fixtures/settings-server-payload.json', import.meta.url), 'utf8'));
+  assert.deepEqual(serverPayload(formValues), recorded);
+});
+test('the Server form: trimming, numbers and the two fallbacks', () => {
+  const out = serverPayload({ ...formValues, serverName: '   ', metadataLanguage: ' ', loginMessage: '  hi ', tmdbApiKey: ' k ', vaapiDevice: ' /d ', downloadsDir: ' x ', castBaseUrl: ' http://a ', lastfmApiKey: ' a ', lastfmSecret: ' s ', thumbCacheMB: ' 100 ' });
+  assert.equal(out.serverName, 'Atomix');
+  assert.equal(out.metadataLanguage, 'en-US');
+  assert.equal(out.loginMessage, 'hi');
+  assert.equal(out.tmdbApiKey, 'k');
+  assert.equal(out.vaapiDevice, '/d');
+  assert.equal(out.downloadsDir, 'x');
+  assert.equal(out.castBaseUrl, 'http://a');
+  assert.equal(out.lastfmApiKey, 'a');
+  assert.equal(out.lastfmSecret, 's');
+  assert.strictEqual(out.thumbCacheMB, 100);
+  assert.strictEqual(out.scanIntervalMinutes, 120);
+  assert.strictEqual(out.defaultQuality, 'original'); // choices stay text
+  assert.strictEqual(out.downloadQuality, '720');
+});
