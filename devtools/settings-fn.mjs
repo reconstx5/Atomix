@@ -49,7 +49,7 @@ function instrument({ gateId, gateNow, timers }) {
   const pending = new Map();
   const made = [];
   const [st, si, ct, ci] = [window.setTimeout, window.setInterval, window.clearTimeout, window.clearInterval];
-  const where = () => (new Error().stack || '').split('\n').slice(2).join('\n');
+  const where = () => (new Error().stack || '').split('\n').slice(3).join('\n'); // from the caller of the wrapper on
   window.setTimeout = function (fn, ms, ...args) {
     const stack = where();
     const id = st.call(window, (...a) => {
@@ -84,6 +84,48 @@ function instrument({ gateId, gateNow, timers }) {
       intervals: all.filter((t) => t.kind === 'interval').length,
       settings: all.filter((t) => settings(t.stack)).map((t) => `${t.kind} ${t.ms} ms at ${t.stack.split('\n')[0].trim()}`),
       settingsMade: made.filter(settings).length,
+    };
+  };
+  // Listeners on the long-lived targets (window, document, <html>, <body>, media queries): added minus removed, by
+  // target, type, function and capture; a `once` listener leaves the count when it fires, a `signal` one when aborted.
+  const live = new Map();
+  let ids = 0;
+  let addedBySettings = 0;
+  const idOf = new WeakMap();
+  const keyOf = (target, type, fn, options) => {
+    if (!idOf.has(target)) idOf.set(target, ++ids);
+    if (!idOf.has(fn)) idOf.set(fn, ++ids);
+    const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+    return `${idOf.get(target)}|${type}|${idOf.get(fn)}|${capture}`;
+  };
+  const kept = (t) => t === window || t === document || t === document.documentElement || t === document.body || (typeof MediaQueryList !== 'undefined' && t instanceof MediaQueryList);
+  const name = (t) => (t === window ? 'window' : t === document ? 'document' : t === document.documentElement ? 'html' : t === document.body ? 'body' : `media ${t.media}`);
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  EventTarget.prototype.addEventListener = function (type, fn, options) {
+    if (fn && kept(this)) {
+      const key = keyOf(this, type, fn, options);
+      if (!live.has(key)) {
+        const stack = where();
+        if (settings(stack)) addedBySettings++;
+        live.set(key, { target: name(this), type, stack });
+        if (options?.once) add.call(this, type, () => live.delete(key), { once: true, capture: Boolean(options.capture) });
+        options?.signal?.addEventListener?.('abort', () => live.delete(key), { once: true });
+      }
+    }
+    return add.call(this, type, fn, options);
+  };
+  EventTarget.prototype.removeEventListener = function (type, fn, options) {
+    if (fn && kept(this)) live.delete(keyOf(this, type, fn, options));
+    return remove.call(this, type, fn, options);
+  };
+  window.__listeners = () => {
+    const all = [...live.values()];
+    return {
+      count: all.length,
+      settingsMade: addedBySettings,
+      list: all.map((l) => `${l.target} ${l.type} at ${l.stack.split('\n')[0].trim()}`),
+      settings: all.filter((l) => settings(l.stack)).map((l) => `${l.target} ${l.type} at ${l.stack.split('\n')[0].trim()}`),
     };
   };
 }
@@ -816,24 +858,51 @@ for (const theme of desktop('leaks')) {
     await settle(page);
     await sleep(5000);
     const base = await page.evaluate(() => window.__timers());
+    const baseL = await page.evaluate(() => window.__listeners());
     ok('the timer count sees Settings\' own timers (the Dashboard\'s refresh was made and counted)', base.settingsMade > 0, JSON.stringify(base.settingsMade));
     for (let i = 0; i < 20; i++) for (const tab of Object.values(TAB_IDS)) await visit(tab);
     await pageChanged(page).catch(() => {});
     await settle(page);
     await sleep(5000);
     const after = await page.evaluate(() => window.__timers());
+    const afterL = await page.evaluate(() => window.__listeners());
     ok('5 s after 180 visits left at once: no setInterval/setTimeout from Settings still pending', after.settings.length === 0, after.settings.slice(0, 3).join(' | '));
-    ok('… and no more intervals pending than before the visits', after.intervals <= base.intervals, `${base.intervals} -> ${after.intervals}`);
+    ok('… no more intervals pending than before the visits', after.intervals <= base.intervals, `${base.intervals} -> ${after.intervals}`);
+    ok('… no more timeouts pending than before the visits', after.timeouts <= base.timeouts, `${base.timeouts} -> ${after.timeouts}`);
+    // Listeners on window, document, <html>, <body> and media queries: the same count as before the visits.
+    const extra = afterL.list.filter((l) => { const i = baseL.list.indexOf(l); if (i < 0) return true; baseL.list.splice(i, 1); return false; });
+    ok('… no listeners left on window, document, <html>, <body> or a media query (none more than before the visits)', afterL.count <= baseL.count && !afterL.settings.length, `${baseL.count} -> ${afterL.count} (added by Settings during the visits: ${afterL.settingsMade - baseL.settingsMade})${extra.length ? `; new: ${[...new Set(extra)].slice(0, 4).join(' | ')}` : ''}${afterL.settings.length ? `; from Settings: ${afterL.settings.slice(0, 3).join(' | ')}` : ''}`);
   });
 }
 
 // ---------------- phone: the chip row keeps the chosen chip in view ----------------
-// Reached the way a person does, a chip at a time, once the page's fonts are in: on a fresh load today's page measures
-// the row in the frame after drawing, sometimes before the fonts have widened the chips, and on Orbit can stop short
-// of the chip (the reason compare.mjs masks the row).
+// First, #/settings/server opened by address (the leg's first load, so a fresh page). Asserted: the row overflows, is
+// scrolled at least 80% of the way to its end, the Server chip's left edge is inside the row and at least 40 px of
+// the chip shows. NOT asserted: the whole chip inside the row. Today's page measures the row in the frame after
+// drawing, before the fonts have widened the chips, and on Orbit stops short (scrollLeft 668 of 747, the chip's right
+// edge 46 px past the row's): the font race, the reason compare.mjs masks the row. Measured on 12 fresh loads, all
+// identical.
+// Then, reached the way a person does, a chip at a time once the page's fonts are in: there the whole chip is inside.
+// These moves run with view transitions switched off (document.startViewTransition removed, as in a browser without
+// them). NOT asserted: a move WITH a view transition. Today's page scrolls in requestAnimationFrame(showChip)
+// (public/js/views/settings.js:1918), which can run before the transition has put the new view on the page; the
+// detached row has no width, nothing scrolls, and the chip stays off screen (about 3 moves in 10 on this machine).
 if (LEGS.includes('phone')) {
   await leg('phone', 'orbit', { width: 390, height: 844, phone: true }, async (s, ok) => {
     const { page } = s;
+    await load(page, '#/settings/server');
+    await sleep(500);
+    const fresh = await page.evaluate(() => {
+      const nav = document.querySelector('main nav[aria-label="Settings sections"]');
+      const cur = nav?.querySelector('[aria-current="page"]');
+      if (!nav || !cur) return null;
+      const n = nav.getBoundingClientRect();
+      const c = cur.getBoundingClientRect();
+      const max = nav.scrollWidth - nav.clientWidth;
+      return { chip: cur.textContent.trim(), scrolled: Math.round(nav.scrollLeft), max, leftIn: c.left >= n.left - 1 && c.left <= n.right, shows: Math.round(Math.min(c.right, n.right) - Math.max(c.left, n.left)), box: [Math.round(c.left), Math.round(c.right)], row: [Math.round(n.left), Math.round(n.right)] };
+    });
+    ok('#/settings/server opened by address: the row overflows, is scrolled ≥ 80% of the way, and the Server chip starts inside the row with ≥ 40 px showing (the whole chip is not asserted: font race)',
+      fresh && /server/i.test(fresh.chip) && fresh.max > 0 && fresh.scrolled >= 0.8 * fresh.max && fresh.leftIn && fresh.shows >= 40, JSON.stringify(fresh));
     await load(page, '#/settings/profile');
     await page.evaluate(() => document.fonts.ready);
     const where = () => page.evaluate(() => {
@@ -844,6 +913,7 @@ if (LEGS.includes('phone')) {
       const c = cur.getBoundingClientRect();
       return { chip: cur.textContent.trim(), inside: c.left >= n.left - 1 && c.right <= n.right + 1, box: [Math.round(c.left), Math.round(c.right)], row: [Math.round(n.left), Math.round(n.right)], scrolled: Math.round(nav.scrollLeft), overflow: nav.scrollWidth > nav.clientWidth };
     });
+    await page.evaluate(() => { document.startViewTransition = undefined; }); // moves without view transitions (see above)
     for (const tab of ['users', 'server']) {
       await hashTo(page, `#/settings/${tab}`);
       await until(page, () => {
