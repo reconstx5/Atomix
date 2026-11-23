@@ -1,0 +1,189 @@
+// Form pieces (Settings on Preact): the Preact versions of components.js's field(), toggle(), pillChoice(),
+// rowActions(), avatar() and rovingRadios(), and settings.js's select() and section(). Each draws the same elements,
+// classes, attributes and text as its helper for the same inputs (checked in devtools/forms-blocks.mjs), so a screen
+// rebuilt on them looks exactly as before. value, checked and selected are set as properties, never as attributes,
+// and nothing here puts back what the person typed, flipped or picked when the parent redraws with the same props.
+import { html, h, useState, useRef, useCallback, useLayoutEffect } from '../ui.js';
+import { rovingRadios } from '../components.js';
+import { Button, MoreButton } from './basics.js';
+
+/** One random id per mount, stable across redraws, in today's format: `${prefix}-` and 7 base-36 characters. */
+export function useId(prefix) {
+  const [id] = useState(() => `${prefix}-${Math.random().toString(36).slice(2, 9)}`);
+  return id;
+}
+
+/**
+ * A value the person can change that also follows its prop: starts as `prop`, `set(v)` changes it (and redraws), and
+ * a new `prop` from the parent replaces it. A redraw with the same prop keeps the person's change.
+ */
+function useFollowed(prop) {
+  const box = useRef(null);
+  const [, redraw] = useState(0);
+  if (!box.current || !Object.is(box.current.prop, prop)) box.current = { prop, value: prop };
+  const set = useCallback((v) => {
+    box.current.value = v;
+    redraw((n) => n + 1);
+  }, []);
+  return [box.current.value, set];
+}
+
+/**
+ * field(label, input, hint): `div.field > label[for], p.hint?, the input`. `children` is the one input (an
+ * `<input>`, `<textarea>`, a `<${Select}>`…); it gets its own `id` if it has one, else this field's `f-…`, and
+ * `aria-describedby` pointing at the hint when there is one.
+ */
+export function Field({ label, hint, children }) {
+  const own = useId('f');
+  const input = [children].flat().find((c) => c && typeof c === 'object');
+  const id = input?.props?.id || own;
+  const hintId = hint ? `${id}-hint` : null;
+  // As field() does: an id the input lacks comes after its other attributes; one it has stays where it is.
+  const props = { ...input?.props };
+  if (!props.id) delete props.id;
+  props.id = id;
+  if (hintId) {
+    if (props['aria-describedby'] == null) delete props['aria-describedby'];
+    props['aria-describedby'] = hintId;
+  }
+  const extra = { key: input?.key };
+  if (input?.ref != null) extra.ref = input.ref; // a DOM input's ref lives on the vnode; a component's in its props
+  return html`<div class="field">
+    <label for=${id}>${label}</label>
+    ${hint ? html`<p class="hint" id=${hintId}>${hint}</p>` : null}
+    ${input ? h(input.type, { ...props, ...extra }) : null}
+  </div>`;
+}
+
+/**
+ * toggle(label, checked, onChange, { hint }): a switch. `onChange(checked)` after the person flips it. Without
+ * `onChange` it works uncontrolled: read it through `inputRef` (`name` for a form); a redraw keeps the flip, and a new
+ * `checked` from the parent replaces it.
+ */
+export function Toggle({ label, checked, onChange, hint, name, inputRef }) {
+  const id = useId('t');
+  const [on, setOn] = useFollowed(Boolean(checked));
+  const change = (e) => {
+    setOn(e.target.checked);
+    onChange?.(e.target.checked);
+  };
+  return html`<label class="toggle" for=${id}>
+    <input
+      type="checkbox"
+      id=${id}
+      role="switch"
+      checked=${on}
+      aria-describedby=${hint ? `${id}-hint` : null}
+      name=${name || undefined}
+      ref=${inputRef}
+      onChange=${change}
+    />
+    <span class="toggle-track" aria-hidden="true"></span>
+    ${hint ? html`<span class="toggle-text"><span>${label}</span><span class="toggle-hint" id=${`${id}-hint`}>${hint}</span></span>` : html`<span>${label}</span>`}
+  </label>`;
+}
+
+/**
+ * pillChoice(label, options, value, onPick, { hint }): a few options as pills, one tab stop; Left/Right move and
+ * choose (the key goes no further), at the ends the arrow leaves the group. `options` [[value, text], …];
+ * `onPick(value)` only when the choice changes. A value not in the options shows the first one chosen.
+ */
+export function PillChoice({ label, options, value, onPick, hint }) {
+  const id = useId('c');
+  const group = useRef(null);
+  const [picked, setPicked] = useFollowed(value);
+  const current = options.some(([v]) => v === picked) ? picked : options[0][0];
+  const pick = (v, focus = false) => {
+    const changed = v !== current;
+    setPicked(v);
+    if (focus) group.current?.children[options.findIndex(([o]) => o === v)]?.focus();
+    if (changed) onPick?.(v);
+  };
+  const keyDown = (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const i = options.findIndex(([v]) => v === current);
+    const j = i + (e.key === 'ArrowRight' ? 1 : -1);
+    if (j < 0 || j >= options.length) return; // at the ends the arrow leaves the group (spatial navigation)
+    e.preventDefault();
+    e.stopPropagation();
+    pick(options[j][0], true);
+  };
+  return html`<div class="choice">
+    <span class="field-label" id=${`${id}-label`}>${label}</span>
+    ${hint ? html`<p class="hint" id=${`${id}-hint`}>${hint}</p>` : null}
+    <div class="kind-pills" role="radiogroup" aria-label=${label} aria-describedby=${hint ? `${id}-hint` : null} ref=${group} onKeyDown=${keyDown}>
+      ${options.map(
+        ([v, text]) =>
+          html`<button key=${String(v)} type="button" role="radio" class="pill" data-value=${String(v)} aria-checked=${String(v === current)} tabindex=${v === current ? 0 : -1} onClick=${() => pick(v)}>${text}</button>`,
+      )}
+    </div>
+  </div>`;
+}
+
+// option.value set from script writes the value attribute, as h() does; Preact would leave it out when the value
+// is the same as the option's text.
+const optionValue = (v) => (el) => {
+  if (el) el.value = v;
+};
+
+/**
+ * settings.js's select(options, value, attrs): `options` [[value, text], …]; the option whose value matches (as
+ * text) is chosen through the `selected` property. `onChange(value)` with the chosen value (a string). A redraw with
+ * the same `value` keeps the person's choice; a new `value` chooses that option.
+ */
+export function Select({ options, value, onChange, ...attrs }) {
+  const change = onChange ? (e) => onChange(e.currentTarget.value) : undefined;
+  return h(
+    'select',
+    { ...attrs, onChange: change },
+    options.map(([v, text]) => html`<option key=${String(v)} ref=${optionValue(v)} selected=${String(value) === String(v)}>${text}</option>`),
+  );
+}
+
+/** settings.js's section(title, ...children): `section.panel` (and `class`), with an `h2` when titled. */
+export function Panel({ title, class: extra, children, ...attrs }) {
+  return html`<section class=${extra ? `panel ${extra}` : 'panel'} ...${attrs}>${title ? html`<h2>${title}</h2>` : null}${children}</section>`;
+}
+
+/**
+ * rowActions(title, items): a row's actions as labelled ghost buttons (wide) and a "…" sheet (compact), both drawn;
+ * CSS shows one. `items` { label, icon, danger, title, onSelect }; falsy ones are skipped.
+ */
+export function RowActions({ title, items }) {
+  const list = items.filter(Boolean);
+  const sheet = list.map((it) => ({ label: it.label, icon: it.icon, danger: it.danger, onSelect: it.onSelect }));
+  return html`<div class="row-actions">
+    <span class="row-actions-wide">
+      ${list.map(
+        (it, i) =>
+          html`<${Button}
+            key=${i}
+            label=${it.label}
+            icon=${it.icon}
+            variant=${it.danger ? 'ghost danger' : 'ghost'}
+            onClick=${it.onSelect}
+            title=${it.title || undefined}
+            attrs=${title ? { 'aria-label': `${it.label} ${title}` } : {}}
+          />`,
+      )}
+    </span>
+    <span class="row-actions-compact"><${MoreButton} title=${title} items=${sheet} /></span>
+  </div>`;
+}
+
+// components.js's avatar colours (not exported there; forms-blocks.mjs compares every one with avatar()).
+const AVATAR_COLORS = { ember: '#ff6b3d', teal: '#14b8a6', violet: '#8b5cf6', gold: '#f5b942', rose: '#f43f5e', sky: '#38bdf8', lime: '#84cc16', slate: '#64748b' };
+
+/** avatar(profile, size): a round profile picture, the first letter on the profile's colour. */
+export function Avatar({ profile, size = 40 }) {
+  const color = AVATAR_COLORS[profile?.avatar] || AVATAR_COLORS.slate;
+  const letter = (profile?.name || '?').trim().charAt(0).toUpperCase() || '?';
+  return html`<span class="avatar" style=${{ '--avatar': color, '--size': `${size}px` }} aria-hidden="true">${letter}</span>`;
+}
+
+/** rovingRadios(group) on `ref.current`, once, after the first draw (the theme grid, the stats range). */
+export function useRovingRadios(ref) {
+  useLayoutEffect(() => {
+    if (ref.current) rovingRadios(ref.current);
+  }, []);
+}
