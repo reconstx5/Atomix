@@ -15,12 +15,13 @@ export function useId(prefix) {
 
 /**
  * A value the person can change that also follows its prop: starts as `prop`, `set(v)` changes it (and redraws), and
- * a new `prop` from the parent replaces it. A redraw with the same prop keeps the person's change.
+ * a new `prop` from the parent replaces it. A redraw with the same prop keeps the person's change, unless `rev`
+ * changed: then `prop` comes back even when it is the same (the data was read again, say after a failed save).
  */
-function useFollowed(prop) {
+function useFollowed(prop, rev) {
   const box = useRef(null);
   const [, redraw] = useState(0);
-  if (!box.current || !Object.is(box.current.prop, prop)) box.current = { prop, value: prop };
+  if (!box.current || !Object.is(box.current.prop, prop) || !Object.is(box.current.rev, rev)) box.current = { prop, rev, value: prop };
   const set = useCallback((v) => {
     box.current.value = v;
     redraw((n) => n + 1);
@@ -58,11 +59,12 @@ export function Field({ label, hint, children }) {
 /**
  * toggle(label, checked, onChange, { hint }): a switch. `onChange(checked)` after the person flips it. Without
  * `onChange` it works uncontrolled: read it through `inputRef` (`name` for a form); a redraw keeps the flip, and a new
- * `checked` from the parent replaces it.
+ * `checked` from the parent replaces it. `rev`: pass the screen's reload counter; when it changes (the data was read
+ * again, say after a failed save) the switch shows `checked` again even if that is unchanged. Same element and focus.
  */
-export function Toggle({ label, checked, onChange, hint, name, inputRef }) {
+export function Toggle({ label, checked, onChange, hint, name, inputRef, rev }) {
   const id = useId('t');
-  const [on, setOn] = useFollowed(Boolean(checked));
+  const [on, setOn] = useFollowed(Boolean(checked), rev);
   const change = (e) => {
     setOn(e.target.checked);
     onChange?.(e.target.checked);
@@ -86,12 +88,14 @@ export function Toggle({ label, checked, onChange, hint, name, inputRef }) {
 /**
  * pillChoice(label, options, value, onPick, { hint }): a few options as pills, one tab stop; Left/Right move and
  * choose (the key goes no further), at the ends the arrow leaves the group. `options` [[value, text], …];
- * `onPick(value)` only when the choice changes. A value not in the options shows the first one chosen.
+ * `onPick(value)` only when the choice changes. A value not in the options shows the first one chosen. A redraw with
+ * the same `value` keeps the person's pick; a new `value`, or a new `rev` (the screen's reload counter: the data was
+ * read again), shows `value` again. Same elements and focus.
  */
-export function PillChoice({ label, options, value, onPick, hint }) {
+export function PillChoice({ label, options, value, onPick, hint, rev }) {
   const id = useId('c');
   const group = useRef(null);
-  const [picked, setPicked] = useFollowed(value);
+  const [picked, setPicked] = useFollowed(value, rev);
   const current = options.some(([v]) => v === picked) ? picked : options[0][0];
   const pick = (v, focus = false) => {
     const changed = v !== current;
@@ -129,13 +133,28 @@ const optionValue = (v) => (el) => {
 /**
  * settings.js's select(options, value, attrs): `options` [[value, text], …]; the option whose value matches (as
  * text) is chosen through the `selected` property. `onChange(value)` with the chosen value (a string). A redraw with
- * the same `value` keeps the person's choice; a new `value` chooses that option.
+ * the same `value` keeps the person's choice; a new `value` chooses that option, and so does a new `rev` (the
+ * screen's reload counter: the data was read again) even when `value` is unchanged. Same element and focus.
  */
-export function Select({ options, value, onChange, ...attrs }) {
+export function Select({ options, value, onChange, rev, ...attrs }) {
+  const el = useRef(null);
+  const seenRev = useRef(rev);
+  // Preact sets `selected` only when the prop changes, so a re-read with the same value is put back here.
+  useLayoutEffect(() => {
+    if (Object.is(seenRev.current, rev)) return;
+    seenRev.current = rev;
+    for (const o of el.current?.options || []) o.selected = o.value === String(value);
+  }, [rev]);
   const change = onChange ? (e) => onChange(e.currentTarget.value) : undefined;
+  const callerRef = attrs.ref;
+  const ref = (node) => {
+    el.current = node;
+    if (typeof callerRef === 'function') callerRef(node);
+    else if (callerRef) callerRef.current = node;
+  };
   return h(
     'select',
-    { ...attrs, onChange: change },
+    { ...attrs, ref, onChange: change },
     options.map(([v, text]) => html`<option key=${String(v)} ref=${optionValue(v)} selected=${String(value) === String(v)}>${text}</option>`),
   );
 }

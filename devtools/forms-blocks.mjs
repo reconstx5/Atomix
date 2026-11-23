@@ -261,11 +261,73 @@ const results = await page.evaluate(async () => {
     draw();
     await tick();
     ok('Select calls onChange with the value and a redraw keeps the choice', el().value === '480' && JSON.stringify(picked) === '["480"]' && ![...el().options].some((o) => o.hasAttribute('selected')), `${el().value} ${JSON.stringify(picked)}`);
-    render(html`<${forms.Select} options=${QUALITY} value="original" />`, a);
+    const selectRef = { current: null };
+    render(html`<${forms.Select} options=${QUALITY} value="original" ref=${selectRef} />`, a);
     await tick();
     ok('Select follows a new value from its parent', el().value === 'original', el().value);
+    ok('Select passes a ref to the select', selectRef.current === el());
     render(null, a);
     a.remove();
+  }
+
+  // ---- A re-read (`rev`): the parent's value again, even when it is the same; same element, id and focus ----
+  {
+    // `draw(rev)` draws the piece with the parent's (unchanged) value; `change()` is the person's flip or pick;
+    // `shown()` what the piece shows; `node()` the control that has the focus.
+    const reread = async (name, { draw, change, shown, node, parent, picked }) => {
+      const a = box();
+      draw(a, 1);
+      await tick();
+      const el = node(a);
+      const id = el.id || el.closest('[id]')?.id || a.querySelector('[id]')?.id;
+      el.focus();
+      await change(a);
+      await tick();
+      const focused = document.activeElement; // where the person's change left the focus
+      draw(a, 1);
+      await tick();
+      const kept = shown(a);
+      draw(a, 2);
+      await tick();
+      const back = shown(a);
+      const idNow = node(a).id || node(a).closest('[id]')?.id || a.querySelector('[id]')?.id;
+      const rev = Boolean(a.querySelector('[rev]'));
+      ok(`${name}: the same rev keeps the person's change`, kept === picked, `${kept}`);
+      ok(`${name}: a new rev shows the parent's value again (same element, id and focus)`, back === parent && node(a) === el && idNow === id && a.contains(focused) && document.activeElement === focused && !rev, `${back} same=${node(a) === el} id=${id}/${idNow} focus=${document.activeElement === focused} revAttr=${rev}`);
+      render(null, a);
+      a.remove();
+    };
+    await reread('Toggle', {
+      draw: (a, rev) => render(html`<${forms.Toggle} label="On" checked=${false} onChange=${() => {}} rev=${rev} />`, a),
+      change: async (a) => a.querySelector('input').click(),
+      shown: (a) => String(a.querySelector('input').checked),
+      node: (a) => a.querySelector('input'),
+      parent: 'false',
+      picked: 'true',
+    });
+    await reread('PillChoice', {
+      draw: (a, rev) => render(html`<${forms.PillChoice} label="Text size" options=${SIZES} value=${1} onPick=${() => {}} rev=${rev} />`, a),
+      change: async (a) => {
+        a.addEventListener('keydown', (e) => e.stopPropagation(), { once: true });
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      },
+      shown: (a) => [...a.querySelectorAll('[role=radio]')].map((b) => `${b.getAttribute('aria-checked')}/${b.getAttribute('tabindex')}`).join(' '),
+      node: (a) => a.querySelector('[role=radio]:nth-child(2)'),
+      parent: 'false/-1 true/0 false/-1',
+      picked: 'false/-1 false/-1 true/0',
+    });
+    await reread('Select', {
+      draw: (a, rev) => render(html`<${forms.Select} options=${QUALITY} value="720" onChange=${() => {}} rev=${rev} />`, a),
+      change: async (a) => {
+        const s = a.querySelector('select');
+        s.value = '480';
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+      shown: (a) => `${a.querySelector('select').value} ${[...a.querySelectorAll('option')].map((o) => o.selected).join(',')} ${[...a.querySelectorAll('option')].some((o) => o.hasAttribute('selected'))}`,
+      node: (a) => a.querySelector('select'),
+      parent: '720 false,false,true,false false',
+      picked: '480 false,false,false,true false',
+    });
   }
 
   // ---- useRovingRadios ----
