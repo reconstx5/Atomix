@@ -210,9 +210,6 @@ async function captureSettings(dir) {
             return m.outerHTML.replace(/\?v=\d+/g, '?v=X').replace(/ style=""/g, '');
           });
           fs.writeFileSync(path.join(dir, `${file}.html`), evenStyles(html).replace(/></g, '>\n<'));
-          // On a phone the tab chips are a row that today's page centres on the chosen chip in the frame after it draws;
-          // Orbit's measure there lands one of two places (129 or 154 px in), so the row is masked in phone pictures
-          // (its markup is still compared, and settings-fn.mjs checks the chosen chip is in view).
           // The whole tab: the page's scroller (the first scrolling box around the tab, else the page), a screenful at a time.
           const tops = await page.evaluate((CAP) => {
             let sc = null;
@@ -231,12 +228,21 @@ async function captureSettings(dir) {
             if (out.length < CAP) out.push(max);
             return { out, screens: Math.ceil(sc.scrollHeight / sc.clientHeight) };
           }, CAP).then((r) => {
-            if (r.screens > CAP) console.log(`${file}: ${r.screens} screenfuls, the first ${CAP} pictured`);
+            // A tab longer than the cap is only partly pictured: that goes in the errors file, so the diff counts it.
+            if (r.screens > CAP) {
+              const line = `${entry.name}: ${r.screens} screenfuls, only the first ${CAP} pictured`;
+              errors.push(line);
+              console.log(`${file}: ${line}`);
+            }
             return r.out;
           });
           for (let i = 0; i < tops.length; i++) {
             await page.evaluate((top) => window.__captureScroller.scrollTo({ top, behavior: 'instant' }), tops[i]);
             await page.waitForTimeout(i ? 300 : 100);
+            // On a phone the tab chips are a row that the page centres on the chosen chip in the frame after it draws, and
+            // on Orbit that measure (sometimes taken before the fonts have widened the chips) lands one of two places
+            // from run to run: the row is masked here.
+            // Its markup is still compared, and settings-fn.mjs's phone leg checks the chosen chip is in the row's box.
             await page.screenshot({ path: path.join(dir, `${file}-${i + 1}.png`), animations: 'disabled', mask: [page.locator('.nav-clock, .orbit-clock, time, .ends-at'), ...(size === 'phone' ? [page.locator('main .settings-tabs')] : [])] });
             pictures++;
           }

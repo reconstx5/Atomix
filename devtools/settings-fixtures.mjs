@@ -5,7 +5,9 @@
 // this file doesn't know, such as /api/themes). Writes (PUT/POST/PATCH/DELETE) to the addresses below are answered
 // 200 with a plausible body and kept in `sent`. Times are counted from FIXED_NOW; use the page with that clock fixed
 // (page.clock.setFixedTime(FIXED_NOW)) and with serviceWorkers: 'block' (the app's service worker would answer past
-// page.route). Never runs against the live server (:8787).
+// page.route). routeSettings is async: `const { sent } = await routeSettings(page, variant)` before the page loads.
+// The made-up /api/libraries also feeds the menus (the nav lists all seven libraries, for every person: no per-person
+// filtering here). Never runs against the live server (:8787).
 
 export const BASE = process.env.BASE;
 
@@ -409,7 +411,7 @@ async function written(method, p, body, v, page, origin) {
  *   alt — the other state of each two-state card (see SETTINGS_PAGES);
  *   answer: { '<path>': null | '' | 500 } — a GET of that path (with or without its ?query) answered with the body
  *   `null`, an empty 200, or a 500 with { error: 'The database is busy.' }.
- * Returns { sent }: every write answered here, as { method, path, body }.
+ * Resolves (await it) to { sent }: every write answered here, as { method, path, body }.
  */
 export async function routeSettings(page, variant = {}) {
   const v = { answer: {}, ...variant };
