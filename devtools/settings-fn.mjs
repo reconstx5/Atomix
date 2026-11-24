@@ -458,6 +458,47 @@ for (const theme of desktop('profile')) {
     await sleep(300);
     ok('mismatched new passwords: nothing sent', !s.requests.slice(before).some((r) => /password/.test(r.path)), s.requests.slice(before).map((r) => r.path).join(', '));
     ok('an Account card (not the Kids "Profile" card)', (await panel(page, 'Account').count()) === 1 && (await page.getByRole('heading', { name: 'Profile', level: 2, exact: true }).count()) === 0);
+    // Left while a request is on its way: when its answer comes, the toast today's page gave still shows, and nothing
+    // else does (no error toast, no error in the console). The answer is held until the page has gone to Search.
+    const leftMidway = async (what, method, path, act, want) => {
+      await load(page, '#/settings/profile');
+      let release;
+      const held = new Promise((r) => (release = r));
+      const re = new RegExp(`/api${path.replace(/[/]/g, '\\/')}$`);
+      const hold = async (route) => (route.request().method() === method ? (await held, route.fallback()) : route.fallback());
+      await page.route(re, hold);
+      const asked = page.waitForRequest((r) => r.method() === method && re.test(new URL(r.url()).pathname), { timeout: 5000 }).then(() => true, () => false);
+      await act();
+      const sentIt = await asked;
+      await hashTo(page, '#/search');
+      const n = await toastCount(page);
+      const errs = s.errors.length;
+      release();
+      await sleep(800);
+      await page.unroute(re, hold);
+      const toasts = [...new Set(await page.evaluate((n) => window.__toasts.slice(n), n))]; // a toast can be noted twice as it is put up
+      const newErrs = s.errors.slice(errs).map((e) => e.split('\n')[0]);
+      ok(`${what}, page left before the answer: toasts ${JSON.stringify(want)}, no error in the console`, sentIt && isDeepStrictEqual(toasts, want) && !newErrs.length, `sent=${sentIt} toasts=${JSON.stringify(toasts)} errors=${newErrs.join(' | ')}`);
+      s.errors.splice(errs); // reported here, not again at the end of the leg
+    };
+    await leftMidway('Revoke an app password', 'DELETE', '/me/app-passwords/9701', async () => {
+      await press(page.getByRole('button', { name: 'Revoke Symfonium on my phone', exact: true }));
+      await press(page.getByRole('group', { name: 'Revoke Symfonium on my phone?' }).getByRole('button', { name: 'Revoke', exact: true }));
+    }, ['Revoked Symfonium on my phone']);
+    await leftMidway('Make an app password', 'POST', '/me/app-passwords', async () => {
+      await panel(page, 'Apps').getByLabel('Name', { exact: true }).fill('Left midway');
+      await press(page.getByRole('button', { name: 'Make password', exact: true }));
+    }, []);
+    await leftMidway('Approve a Quick Connect code', 'POST', '/quickconnect/approve', async () => {
+      await page.getByLabel('Code', { exact: true }).fill('ABC123');
+      await press(page.getByRole('button', { name: 'Approve', exact: true }));
+    }, ['Signed in Lounge TV']);
+    await leftMidway('Change password', 'POST', '/me/password', async () => {
+      await page.getByLabel('Current password', { exact: true }).fill('not-the-password');
+      await page.getByLabel('New password', { exact: true }).fill('abcdefgh1');
+      await page.getByLabel('Confirm new password', { exact: true }).fill('abcdefgh1');
+      await press(page.getByRole('button', { name: 'Change password', exact: true }));
+    }, ['Password changed. Other devices were signed out.']);
   });
   await leg('profile: kids', theme, { who: 'kids' }, async (s, ok) => {
     const { page } = s;

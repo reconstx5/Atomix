@@ -36,21 +36,23 @@ function useSeeded(value) {
 }
 
 export function Tab() {
-  const user = useAppState((s) => s.user);
-  const profile = useAppState((s) => s.profile);
+  // While signing out the user and profile go before the sign-in page replaces this one: the tab stays as drawn.
+  const last = useRef({});
+  const user = useAppState((s) => s.user) || last.current.user;
+  const profile = useAppState((s) => s.profile) || last.current.profile;
+  last.current = { user, profile };
   const allThemes = useAppState((s) => s.themes);
   const defaultTheme = useAppState((s) => s.status?.defaultTheme);
   const quickConnect = useAppState((s) => s.status?.quickConnect);
   const kids = useAppState(() => isKidsProfile());
   // The server's default theme first (Orbit, normally); the rest as the server lists them.
   const themes = useMemo(() => [...allThemes].sort((a, b) => (b.id === defaultTheme) - (a.id === defaultTheme)), [allThemes, defaultTheme]);
-  if (!user || !profile) return null; // signing out: the page is about to go
   const prefs = profile.prefs || {};
   const current = prefs.theme || defaultTheme;
   return [
     html`<${Appearance} key="appearance" prefs=${prefs} themes=${themes} current=${current} />`,
     html`<${Playback} key="playback" prefs=${prefs} />`,
-    html`<${MenuCard} key="menu" />`,
+    html`<${MenuCard} key="menu" pinnedPref=${prefs.pinnedLibraries} />`,
     html`<${HomeCard} key="home" />`,
     html`<${ListeningCard} key="listening" prefs=${prefs} />`,
     html`<${StatsCard} key="stats" />`,
@@ -238,9 +240,8 @@ function Playback({ prefs }) {
 
 // ---------------- Menu (v0.29 visual refresh B3) ----------------
 /** Which libraries the menu shows, and in what order. The rest are under "More libraries". */
-function MenuCard() {
+function MenuCard({ pinnedPref }) {
   const libraries = useAppState((s) => s.libraries);
-  const pinnedPref = useAppState((s) => s.profile?.prefs?.pinnedLibraries);
   const box = useRef(null);
   const [focus, setFocus] = useState(null); // { id, control } after a change: the control that gets the focus back
   const { pinned, rest } = orderLibraries(libraries, pinnedPref);
@@ -251,7 +252,7 @@ function MenuCard() {
     } catch {
       return; // save() has said what went wrong
     }
-    setFocus({ id, control: menuFocusAfter(action, orderLibraries(state.libraries, list).pinned.map((l) => l.id), id) });
+    setFocus({ id, control: menuFocusAfter(action, orderLibraries(libraries, list).pinned.map((l) => l.id), id) });
   }
   // After the redraw: the same library's same control, or its Pin switch when that button is now disabled.
   useLayoutEffect(() => {
@@ -308,12 +309,13 @@ function AccountCard({ user, profile }) {
   async function changePassword(e) {
     e.preventDefault();
     if (next.current.value !== confirm.current.value) return toast("New passwords don't match", { type: 'error' });
+    const fields = form.current; // taken before the request: the card may have gone by the time the answer comes
     try {
       await save(() => api.post('/api/me/password', { current: cur.current.value, password: next.current.value }), 'Password changed. Other devices were signed out.');
     } catch {
       return; // save() has said what went wrong
     }
-    form.current.reset();
+    fields.reset();
   }
   return html`<${Panel} title="Account">
     <div class="form-grid">

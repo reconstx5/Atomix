@@ -83,15 +83,17 @@ export function MusicAppsCard() {
   async function makePassword(e) {
     e.preventDefault();
     hide();
+    // The field is taken before the request: the card may have gone (the page left) by the time the answer comes.
+    const field = name.current;
     try {
-      const m = await api.post('/api/me/app-passwords', { name: name.current.value });
-      name.current.value = '';
+      const m = await api.post('/api/me/app-passwords', { name: field.value });
+      field.value = '';
       setMade({ m, focus: false });
       await load();
       setMade({ m, focus: true });
     } catch (err) {
       say(err.message);
-      name.current.focus();
+      field.focus();
     }
   }
 
@@ -154,9 +156,10 @@ function AppRow({ p, onRevoked }) {
   };
   async function revoke() {
     setBusy(true);
+    const row = li.current; // taken before the request: the row may be gone by the time the answer comes
     try {
       await api.del(`/api/me/app-passwords/${p.id}`);
-      await onRevoked(p, li.current);
+      await onRevoked(p, row);
     } catch (err) {
       setBusy(false);
       toast(err.message, { type: 'error' });
@@ -306,14 +309,15 @@ export function QuickConnectCard() {
   async function approve(e) {
     e.preventDefault();
     hide();
+    const field = input.current; // taken before the request: the card may have gone by the time the answer comes
     try {
-      const r = await api.post('/api/quickconnect/approve', { code: input.current.value });
-      input.current.value = '';
+      const r = await api.post('/api/quickconnect/approve', { code: field.value });
+      field.value = '';
       toast(`Signed in ${r.device}`, { type: 'success' });
       announce(`Signed in ${r.device}`);
     } catch (err) {
       say(err.message);
-      input.current.select();
+      field.select();
     }
   }
   return html`<section class="panel quick-connect">
