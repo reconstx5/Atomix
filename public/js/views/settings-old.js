@@ -4,7 +4,7 @@
 import { api } from '../api.js';
 import { addDeviceDialog } from '../cast.js';
 import { h, icon, clear, timeAgo, formatClock } from '../dom.js';
-import { button, toast, confirmDialog, field, toggle, avatar, rowActions, moreButton, emptyState, TOASTS } from '../components.js';
+import { button, toast, confirmDialog, field, toggle, moreButton, emptyState, TOASTS } from '../components.js';
 import { lastfmFields } from './settings-music.js';
 import { httpsCard } from './settings-https.js';
 import { downloadAppsCard } from './settings-arr.js';
@@ -12,8 +12,8 @@ import { householdHomeSection } from './settings-home.js';
 import { activityTab } from './settings-activity.js';
 import { householdSection } from './settings-stats.js';
 import { save } from './settings-save.js';
-import { KIDS_LEVELS, LIBRARY_ICON, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
-import { select, profileDialog, libraryDialog, connectServerDialog, chooseLibrariesDialog, reconnectDialog, renameCollection, collectionDialog, userDialog } from './settings-dialogs.js';
+import { LIBRARY_ICON, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
+import { select, libraryDialog, connectServerDialog, chooseLibrariesDialog, reconnectDialog, renameCollection, collectionDialog } from './settings-dialogs.js';
 import { state, applyTheme, refreshLibraries, refreshView } from '../app.js';
 
 /**
@@ -55,42 +55,6 @@ function archiveSection() {
 
 function section(title, ...children) {
   return h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, children);
-}
-
-// ---------------- Profiles ----------------
-async function profilesTab(el) {
-  const profiles = await api.get('/api/profiles');
-  el.append(h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Each profile has its own watch history, Continue Watching row and preferences. Kids profiles only see titles up to the rating you choose.'), button('Add profile', { icon: 'plus', variant: 'primary', autofocus: true, onClick: async () => (await profileDialog()) === 'ok' && refreshView() })));
-  const list = h('ul', { class: 'profile-list', role: 'list' });
-  for (const p of profiles) {
-    const level = KIDS_LEVELS.find(([age]) => age === p.maxAge)?.[1] || `up to age ${p.maxAge}`;
-    list.append(
-      h(
-        'li',
-        { class: 'panel profile-row' },
-        avatar(p, 56),
-        h('div', { class: 'profile-row-info' }, h('h2', {}, p.name, p.id === state.profile.id ? h('span', { class: 'chip' }, 'You') : null), h('p', { class: 'muted' }, [p.isPrimary ? 'Main profile' : null, p.kids ? `Kids · ${level}` : null, p.hasPin ? 'PIN set' : null, p.libraries ? `${p.libraries.length} librar${p.libraries.length === 1 ? 'y' : 'ies'}` : null].filter(Boolean).join(' · ') || 'Standard profile')),
-        rowActions(p.name, [
-          { label: 'Edit', icon: 'edit', title: `Edit ${p.name}`, onSelect: async () => (await profileDialog(p)) === 'ok' && refreshView() },
-          p.isPrimary
-            ? null
-            : {
-                label: 'Delete',
-                icon: 'trash',
-                danger: true,
-                title: `Delete ${p.name}`,
-                onSelect: async () => {
-                  if (await confirmDialog(`Delete ${p.name}?`, 'Their watch history and preferences will be removed.', { confirm: 'Delete', danger: true })) {
-                    await api.del(`/api/profiles/${p.id}`);
-                    refreshView();
-                  }
-                },
-              },
-        ]),
-      ),
-    );
-  }
-  el.append(list);
 }
 
 // ---------------- Dashboard ----------------
@@ -402,57 +366,6 @@ async function collectionsPanel() {
     { class: 'panel collections-panel' },
     h('div', { class: 'panel-head' }, h('div', {}, h('h2', {}, 'Collections'), h('p', { class: 'muted' }, 'Film series come from TMDB as your films are matched. Make your own from films and shows.')), button('New collection', { icon: 'plus', variant: 'primary', onClick: async () => { if ((await collectionDialog(null)) === 'ok') refreshView(); } })),
     cols.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Name'), h('th', { scope: 'col' }, 'In your library'), h('th', { scope: 'col' }, 'From'), h('th', { scope: 'col' }, h('span', { class: 'visually-hidden' }, 'Actions')))), h('tbody', {}, rows))) : emptyState({ title: 'No collections yet', icon: 'list', level: 3 }),
-  );
-}
-
-// ---------------- Users ----------------
-async function usersTab(el) {
-  const users = await api.get('/api/users');
-  el.append(
-    h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Everyone gets their own watch history and preferences.'), button('Add person', { icon: 'plus', variant: 'primary', onClick: async () => (await userDialog()) === 'ok' && refreshView() })),
-    h(
-      'section',
-      { class: 'panel' },
-      h(
-        'table',
-        { class: 'table' },
-        h('thead', {}, h('tr', {}, ['Name', 'Role', 'Last sign-in', ''].map((c) => h('th', { scope: 'col' }, c)))),
-        h(
-          'tbody',
-          {},
-          users.map((u) =>
-            h(
-              'tr',
-              {},
-              h('td', {}, h('strong', {}, u.displayName), h('br'), h('small', { class: 'muted' }, u.username)),
-              h('td', {}, u.role === 'admin' ? 'Admin' : 'Viewer', u.libraryAccess ? h('br') : null, u.libraryAccess ? h('small', { class: 'muted' }, `${u.libraryAccess.length} librar${u.libraryAccess.length === 1 ? 'y' : 'ies'}`) : null, u.role !== 'admin' && u.canDownload ? [h('br'), h('small', { class: 'muted' }, 'Downloads')] : null),
-              h('td', {}, timeAgo(u.lastLogin)),
-              h(
-                'td',
-                { class: 'row-actions-cell' },
-                rowActions(u.username, [
-                  { label: 'Edit', icon: 'edit', title: `Edit ${u.username}`, onSelect: async () => (await userDialog(u)) === 'ok' && refreshView() },
-                  u.id !== state.user.id
-                    ? {
-                        label: 'Delete',
-                        icon: 'trash',
-                        danger: true,
-                        title: `Delete ${u.username}`,
-                        onSelect: async () => {
-                          if (await confirmDialog(`Delete ${u.username}?`, 'Their watch history will be removed too.', { confirm: 'Delete', danger: true })) {
-                            await api.del(`/api/users/${u.id}`);
-                            refreshView();
-                          }
-                        },
-                      }
-                    : null,
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
   );
 }
 
@@ -855,47 +768,5 @@ async function serverTab(el) {
   el.append(form, await householdHomeSection());
 }
 
-// ---------------- Live TV ----------------
-/** Settings → Live TV: the Recording card (where recordings go, how early they start and how late they end). */
-async function liveTab(el) {
-  const s = await api.get('/api/admin/settings');
-  const dir = h('input', { name: 'recordingsDir', value: s.recordingsDir || '', placeholder: s.recordingsDirDefault || '', spellcheck: 'false', autocomplete: 'off' });
-  const pre = h('input', { name: 'recordPre', type: 'number', min: 0, max: 30, step: 1, value: s.recordPre ?? 1, inputmode: 'numeric' });
-  const post = h('input', { name: 'recordPost', type: 'number', min: 0, max: 60, step: 1, value: s.recordPost ?? 3, inputmode: 'numeric' });
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const form = h(
-    'form',
-    { class: 'stack' },
-    field('Recordings folder', dir, 'Any folder on this server. Leave it empty for the default shown. Recordings appear as the "Recordings" TV library.'),
-    field('Start early (minutes)', pre, '0 to 30. A recording starts this long before its programme.'),
-    field('End late (minutes)', post, '0 to 60. A recording ends this long after its programme.'),
-    h('p', { class: 'muted small' }, 'Recordings stop when the folder has less than 5 GB free.'),
-    error,
-    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save')),
-  );
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    error.hidden = true;
-    const say = (text, input) => {
-      error.textContent = text;
-      error.hidden = false;
-      input.focus();
-    };
-    // An emptied field isn't 0 minutes: it is refused, and its field takes the focus.
-    const blank = [pre, post].find((i) => i.value.trim() === '' || !Number.isFinite(Number(i.value)));
-    if (blank) return say('Start early and End late need a number of minutes', blank);
-    try {
-      const out = await api.put('/api/admin/settings', { recordingsDir: dir.value.trim(), recordPre: Number(pre.value), recordPost: Number(post.value) });
-      pre.value = out.recordPre;
-      post.value = out.recordPost;
-      toast('Recording settings saved', { type: 'success' });
-    } catch (err) {
-      // The field the message names (the folder's, unless it speaks of minutes).
-      say(err.message, /minute|early|late/i.test(err.message) ? pre : dir);
-    }
-  });
-  el.append(h('section', { class: 'panel rec-settings' }, h('h2', {}, 'Recording'), form));
-}
-
 /** Today's tab functions by tab id: (el) → Promise<cleanup | void>. A tab that moves to Preact leaves this list. */
-export const OLD = { profiles: profilesTab, dashboard: dashboardTab, libraries: librariesTab, users: usersTab, plugins: pluginsTab, live: liveTab, activity: activityTab, server: serverTab };
+export const OLD = { dashboard: dashboardTab, libraries: librariesTab, plugins: pluginsTab, activity: activityTab, server: serverTab };

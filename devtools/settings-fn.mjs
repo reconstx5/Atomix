@@ -544,9 +544,12 @@ for (const theme of desktop('household')) {
     const edit = dialog(page, `Edit ${meName}`);
     await edit.waitFor({ timeout: 4000 });
     await edit.getByRole('checkbox', { name: 'Kids profile', exact: true }).check();
+    const beforeSave = s.requests.length;
     await edit.getByRole('button', { name: 'Save', exact: true }).click();
     await until(page, () => location.hash === '#/settings' && !document.querySelector('dialog[open]'), null, 4000);
     await settle(page);
+    const asked = s.requests.slice(beforeSave).filter((r) => r.method === 'GET' && /^\/api\/profiles(\?|$)/.test(r.path)).length;
+    ok('… and the Household tab, gone, asks nothing more (no GET /api/profiles)', asked === 0, `${asked} asked`);
     const hasHousehold = await page.getByRole('link', { name: 'Household', exact: true }).count();
     const kidsSent = sentOf(page, 'PATCH', new RegExp(`^/api/profiles/${s.status.profile.id}$`)).some((x) => x.body?.kids === true);
     // Not "(new)" as the brief has it: today's refreshView() rebuild already does this (the spec keeps it on purpose).

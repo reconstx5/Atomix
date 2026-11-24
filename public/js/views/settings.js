@@ -10,6 +10,9 @@ import { visibleTabs, pickTab, loadProblem, LoadProblem, WHAT, isNetworkFailure 
 import { isModuleMismatch } from '../offline/recover.js';
 import { OLD } from './settings-old.js';
 import * as profileTab from './settings-profile.js';
+import * as householdTab from './settings-household.js';
+import * as usersTab from './settings-users.js';
+import * as liveTab from './settings-live.js';
 import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
 
 /**
@@ -18,6 +21,9 @@ import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed }
  */
 export const TAB = {
   profile: { loadTab: profileTab.loadTab, Tab: profileTab.Tab },
+  profiles: { loadTab: householdTab.loadTab, Tab: householdTab.Tab },
+  users: { loadTab: usersTab.loadTab, Tab: usersTab.Tab },
+  live: { loadTab: liveTab.loadTab, Tab: liveTab.Tab },
 };
 
 // What a tab's sentence names (WHAT knows Household as "household"). The Profile tab has none: it loads nothing of its
@@ -99,13 +105,17 @@ function Hosted({ hosted, cls }) {
   return html`<div class=${cls} ref=${box} />`;
 }
 
-/** A moved tab with its data; reload() fetches again and redraws in place (a failure says so and keeps what shows). */
+/**
+ * A moved tab with its data; reload() fetches again and redraws in place (a failure says so and keeps what shows).
+ * Once the tab has gone, reload() asks for nothing and an answer still on its way is dropped.
+ */
 function MovedTab({ tab, id, first }) {
   const [data, setData] = useState(() => first);
   const latest = useRef(0);
   const alive = useRef(true);
   useLayoutEffect(() => () => (alive.current = false), []);
   const reload = useCallback(async () => {
+    if (!alive.current) return; // the tab has gone (left while a delete was on its way, say): ask nothing
     const n = ++latest.current;
     try {
       const next = await tab.loadTab();
