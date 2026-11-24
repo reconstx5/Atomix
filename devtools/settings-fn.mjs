@@ -792,6 +792,19 @@ for (const theme of desktop('dashboard')) {
     await page.getByRole('button', { name: 'Scan all libraries', exact: true }).focus();
     const again = await tick();
     ok('(new) focus on "Scan all libraries" survives a refresh', again && (await isFocused(page.getByRole('button', { name: 'Scan all libraries', exact: true }))), await focusText(page));
+    // A refresh answered with the wrong shape keeps what is shown, and says nothing in the console.
+    for (const [path, kind, body] of [['/api/admin/dashboard', '{}', {}], ['/api/admin/tasks', 'null', null]]) {
+      const errs = s.errors.length;
+      const off = await override(page, path, (route) => json(route, body));
+      const asked = await tick();
+      const kept = await page.evaluate(() => {
+        const text = document.querySelector('main')?.innerText || '';
+        return ['1290', 'Now playing', 'Background tasks', 'Making seek-bar previews for The Long Road.', 'Scan all libraries'].every((t) => text.includes(t));
+      });
+      const fresh = s.errors.slice(errs).map((e) => e.split('\n')[0]);
+      ok(`(new) a refresh answered ${kind} on ${path} keeps what is shown, no console error`, asked && kept && !fresh.length, `refreshed ${asked}, kept ${kept}, errors: ${fresh.slice(0, 2).join(' | ') || 'none'}`);
+      await off();
+    }
     // Leaving the tab stops the refresh.
     await hashTo(page, '#/settings/profile');
     const count = () => s.requests.filter((r) => r.path === '/api/admin/dashboard').length;
@@ -801,6 +814,16 @@ for (const theme of desktop('dashboard')) {
       await sleep(200);
     }
     ok('leaving the tab stops the /api/admin/dashboard requests', count() === n0, `${n0} -> ${count()}`);
+    // A Comics path typed before the saved one arrives is kept.
+    let release;
+    const held = new Promise((r) => (release = r));
+    const offHeld = await override(page, '/api/admin/settings', async (route) => { await held; return route.fallback(); });
+    await hashTo(page, '#/settings/dashboard');
+    await path.fill('F:\\7z.exe');
+    release();
+    await sleep(500);
+    ok('(new) a Comics path typed before the saved one arrives is kept', (await path.inputValue()) === 'F:\\7z.exe', `"${await path.inputValue()}"`);
+    await offHeld();
   });
 }
 
@@ -852,28 +875,36 @@ const ANSWERS = {
   500: [(route) => json(route, { error: 'The database is busy.' }, 500), () => 'The database is busy.'],
   network: [(route) => route.abort('failed'), () => "Can't reach the Atomix server. Check it's still running, then try again."],
 };
+// Answers of the wrong shape on a tab's other requests, or a main answer missing what the tab draws.
+const didntGet = (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`;
+const SHAPES = [
+  ['dashboard', '/api/admin/tasks', 'the dashboard', 'tasks null', (route) => json(route, null)],
+  ['dashboard', '/api/admin/dashboard', 'the dashboard', '{}', (route) => json(route, {})],
+];
 for (const theme of desktop('fail')) {
   await leg('fail', theme, { noErrorCheck: true }, async (s, ok) => {
     const { page } = s;
-    for (const [tab, [path, what]] of Object.entries(MAIN)) {
-      for (const [kind, [answer, sentence]] of Object.entries(ANSWERS)) {
-        const name = `(new) ${tab} answered ${kind}: the tab bar stays, "${sentence(what)}", Try again, no console error`;
-        try {
-          await load(page, '#/settings/profile');
-          s.errors.length = 0;
-          const off = await override(page, path, answer);
-          await hashTo(page, `#/settings/${tab}`, { wait: false });
-          await until(page, (text) => (document.querySelector('main')?.innerText || '').includes(text) || [...document.querySelectorAll('main button')].some((b) => b.textContent.trim() === 'Try again'), sentence(what), 3000);
-          await settle(page, 200, 2000);
-          const bar = (await tabBar(page).count()) === 1;
-          const said = (await mainText(page)).includes(sentence(what));
-          const retry = await page.locator('main').getByRole('button', { name: 'Try again', exact: true }).isVisible().catch(() => false);
-          const errs = s.errors.filter((e) => !NETWORK_NOISE.test(e)).map((e) => e.split('\n')[0]);
-          ok(name, bar && said && retry && !errs.length, `tab bar ${bar}, sentence ${said}, Try again ${retry}, errors: ${errs.slice(0, 2).join(' | ') || 'none'}`);
-          await off();
-        } catch (e) {
-          ok(name, false, `did not run: ${String(e.message || e).split('\n')[0]}`);
-        }
+    const cases = [
+      ...Object.entries(MAIN).flatMap(([tab, [path, what]]) => Object.entries(ANSWERS).map(([kind, [answer, sentence]]) => [tab, path, kind, answer, sentence(what)])),
+      ...SHAPES.map(([tab, path, what, kind, answer]) => [tab, path, kind, answer, didntGet(what)]),
+    ];
+    for (const [tab, path, kind, answer, text] of cases) {
+      const name = `(new) ${tab} answered ${kind}: the tab bar stays, "${text}", Try again, no console error`;
+      try {
+        await load(page, '#/settings/profile');
+        s.errors.length = 0;
+        const off = await override(page, path, answer);
+        await hashTo(page, `#/settings/${tab}`, { wait: false });
+        await until(page, (text) => (document.querySelector('main')?.innerText || '').includes(text) || [...document.querySelectorAll('main button')].some((b) => b.textContent.trim() === 'Try again'), text, 3000);
+        await settle(page, 200, 2000);
+        const bar = (await tabBar(page).count()) === 1;
+        const said = (await mainText(page)).includes(text);
+        const retry = await page.locator('main').getByRole('button', { name: 'Try again', exact: true }).isVisible().catch(() => false);
+        const errs = s.errors.filter((e) => !NETWORK_NOISE.test(e)).map((e) => e.split('\n')[0]);
+        ok(name, bar && said && retry && !errs.length, `tab bar ${bar}, sentence ${said}, Try again ${retry}, errors: ${errs.slice(0, 2).join(' | ') || 'none'}`);
+        await off();
+      } catch (e) {
+        ok(name, false, `did not run: ${String(e.message || e).split('\n')[0]}`);
       }
     }
   });

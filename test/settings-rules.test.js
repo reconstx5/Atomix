@@ -5,7 +5,7 @@ import {
   TABS, visibleTabs, pickTab, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
   loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
-  scanLine, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
+  scanLine, asDashboard, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
 } from '../public/js/settings-rules.js';
 
 // The tabs pass timeAgo; here a stand-in that shows what it was given.
@@ -213,6 +213,51 @@ test('the name of a failed job', () => {
   assert.equal(failedJobName({ job: 'intros' }), 'intro check');
   assert.equal(failedJobName({ job: 'anything else' }), 'intro check');
   assert.equal(failedJobName('clip'), 'preview clip'); // the job's name alone works too
+});
+
+// ---- The Dashboard's answers ----
+const goodDashboard = () => ({
+  server: { version: '0.27.0', node: 'v26', platform: 'Linux', uptime: 1, dataDir: 'D:\data', memoryMb: 1, cpus: 1 },
+  tools: { ffmpeg: { available: true, version: '7' }, ffprobe: { available: false, path: 'ffprobe' }, encoders: [], archive: null },
+  counts: { movies: 1, shows: 0, episodes: 0, users: 1 },
+  sessions: [{ id: 's1', user: 'Sam', reasons: ['HEVC video'] }],
+  scan: { running: false, finishedAt: 1 },
+  tmdbConfigured: true,
+});
+const goodTasks = () => ({ running: null, paused: null, queued: { previews: 1 }, failed: [{ title: 'X', job: 'clip' }] });
+test('a Dashboard answer with what the tab draws comes back as it is', () => {
+  const d = goodDashboard();
+  const tasks = goodTasks();
+  assert.deepEqual(asDashboard(d, tasks), { d, tasks });
+  assert.equal(asDashboard(d, tasks).d, d);
+  // The optional parts: absent, or empty / 0 (not drawn), or lists of rows.
+  const more = { ...goodDashboard(), tuners: [{ channel: 'A', viewers: [] }], nextRecordings: [{ title: 'Q' }], servers: [{ name: 'Den' }], downloadsPreparing: 0 };
+  assert.equal(asDashboard(more, goodTasks()).d, more);
+  assert.equal(asDashboard({ ...goodDashboard(), tuners: 0, nextRecordings: null, servers: '' }, goodTasks()).d.tuners, 0);
+  assert.ok(asDashboard(goodDashboard(), { failed: [] })); // nothing queued, nothing running
+  assert.ok(asDashboard({ ...goodDashboard(), sessions: [{ id: 's2' }] }, goodTasks())); // no reasons
+});
+test('a Dashboard answer missing what the tab draws is a load problem, not a crash', () => {
+  const bad = [
+    [{}, goodTasks()],
+    [null, goodTasks()],
+    [goodDashboard(), null],
+    [goodDashboard(), ''],
+    [goodDashboard(), {}],
+    [goodDashboard(), { failed: [null] }],
+    [goodDashboard(), { failed: [], queued: 'x' }],
+  ];
+  for (const k of ['server', 'tools', 'counts', 'scan']) bad.push([{ ...goodDashboard(), [k]: null }, goodTasks()]);
+  for (const k of ['ffmpeg', 'ffprobe']) bad.push([{ ...goodDashboard(), tools: { ...goodDashboard().tools, [k]: undefined } }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), tools: { ...goodDashboard().tools, encoders: 'libx264' } }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), sessions: null }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), sessions: [null] }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), sessions: [{ id: 's', reasons: 'HEVC' }] }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), tuners: 'ab' }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), tuners: [{ channel: 'A' }] }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), nextRecordings: [null] }, goodTasks()]);
+  bad.push([{ ...goodDashboard(), servers: {} }, goodTasks()]);
+  for (const [d, tasks] of bad) assert.throws(() => asDashboard(d, tasks), LoadProblem, JSON.stringify([d, tasks]).slice(0, 120));
 });
 
 // ---- Plugins ----

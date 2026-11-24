@@ -8,13 +8,13 @@ import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { timeAgo, formatClock } from '../dom.js';
 import { toast, confirmDialog, TOASTS } from '../components.js';
-import { asObject, scanLine, backgroundNow, backgroundWaiting, failedJobName, serverState } from '../settings-rules.js';
+import { asDashboard, scanLine, backgroundNow, backgroundWaiting, failedJobName, serverState } from '../settings-rules.js';
 import { HouseholdStats } from './settings-stats.js';
 import { useLatest } from './settings-save.js';
 
 export async function loadTab() {
   const [d, tasks, live] = await Promise.all([api.get('/api/admin/dashboard'), api.get('/api/admin/tasks'), api.get('/api/live/status').catch(() => null)]);
-  return { d: asObject(d), tasks, live };
+  return { ...asDashboard(d, tasks), live };
 }
 
 const REFRESH_MS = 5000;
@@ -22,6 +22,7 @@ const REFRESH_MS = 5000;
 export function Tab({ data: first }) {
   const [data, setData] = useState(() => first);
   const alive = useRef(true);
+  const later = useRef(0); // the read 800 ms after "Scan all libraries"
   const ask = useLatest();
   useLayoutEffect(() => {
     alive.current = true;
@@ -38,11 +39,14 @@ export function Tab({ data: first }) {
   }, []);
   useLayoutEffect(() => {
     const timer = setInterval(() => refresh().catch(() => {}), REFRESH_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(later.current);
+    };
   }, []);
   const { d } = data;
   return [
-    html`<div key="body"><${Sections} data=${data} refresh=${refresh} /></div>`,
+    html`<div key="body"><${Sections} data=${data} refresh=${refresh} later=${later} /></div>`,
     html`<${ComicsCard} key="comics" d=${d} />`,
     html`<${HouseholdStats} key="household" />`,
   ];
@@ -54,9 +58,9 @@ const toolRow = (name, info) =>
 const recordingTime = (start) => new Date(start).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** The dashboard's sections in today's order; a section with nothing to show is left out (never "null"). */
-function Sections({ data: { d, tasks, live }, refresh }) {
+function Sections({ data: { d, tasks, live }, refresh, later }) {
   const t = d.tools;
-  const liveErrors = (live?.sources || []).filter((s) => s.error);
+  const liveErrors = Array.isArray(live?.sources) ? live.sources.filter((s) => s?.error) : []; // Live TV's status is optional: a wrong shape shows nothing
   const counts = [
     ['Movies', d.counts.movies],
     ['Shows', d.counts.shows],
@@ -72,7 +76,8 @@ function Sections({ data: { d, tasks, live }, refresh }) {
   const scanAll = async () => {
     await api.post('/api/scan', {});
     TOASTS.scanStarted();
-    setTimeout(refresh, 800);
+    clearTimeout(later.current);
+    later.current = setTimeout(refresh, 800);
   };
   const refreshMetadata = async () => {
     if (await confirmDialog('Refresh all metadata?', 'This re-downloads descriptions and artwork for everything. It can take a while for big libraries.', { confirm: 'Refresh' })) {
@@ -192,7 +197,7 @@ const archiveText = (a) =>
 
 /**
  * Comics in .cbr/.cb7 need 7-Zip or unrar (v0.22): what was found, and where to look. The path is read once, when the
- * card is first drawn, and is the person's from then on. The line follows each dashboard read; "Save and look again"
+ * card is first drawn (unless the person has started typing by then), and is the person's from then on. The line follows each dashboard read; "Save and look again"
  * shows its own answer until the next one.
  */
 function ComicsCard({ d }) {
@@ -201,11 +206,14 @@ function ComicsCard({ d }) {
   latest.current = d;
   const [own, setOwn] = useState(null); // { a, over }: the save's answer, shown until a dashboard read newer than `over`
   const a = own && own.over === d ? own.a : d.tools.archive;
+  const typed = useRef(false); // once the person has typed, the path is theirs: a late answer doesn't replace it
   useEffect(() => {
     const field = input.current;
     api
       .get('/api/admin/settings')
-      .then((s) => (field.value = s.archiveToolPath || ''))
+      .then((s) => {
+        if (!typed.current) field.value = s.archiveToolPath || '';
+      })
       .catch(() => {});
   }, []);
   async function saveAndLook(e) {
@@ -226,7 +234,7 @@ function ComicsCard({ d }) {
   return html`<${Panel} title="Comics">
     <p class="archive-status" role="status"><span class=${`dot ${a?.available ? 'ok' : 'bad'}`}></span>${` ${archiveText(a)}`}</p>
     <${Field} label="7-Zip or unrar path" hint="Leave empty to look for 7z, 7za, 7zz or unrar">
-      <input type="text" autocomplete="off" spellcheck=${false} placeholder=${PLACEHOLDER} ref=${input} />
+      <input type="text" autocomplete="off" spellcheck=${false} placeholder=${PLACEHOLDER} ref=${input} onInput=${() => (typed.current = true)} />
     <//>
     <div class="actions"><${Button} label="Save and look again" variant="secondary" onClick=${saveAndLook} /></div>
   <//>`;

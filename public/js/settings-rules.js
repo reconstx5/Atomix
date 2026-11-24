@@ -64,6 +64,33 @@ export function asObject(value) {
   return value;
 }
 
+/** A list (or absent: null, undefined, '', 0, false) of plain objects; anything else is a LoadProblem. */
+const rowsOf = (value) => (value ? asList(value).forEach(asObject) : undefined);
+
+/**
+ * The Dashboard's two answers, checked for every part the tab draws without a guard: a wrong shape is a LoadProblem
+ * here (the sentence and Try again on arrival; on a refresh, what is shown stays), never an exception while drawing.
+ */
+export function asDashboard(d, tasks) {
+  asObject(d);
+  for (const k of ['server', 'tools', 'counts', 'scan']) asObject(d[k]);
+  asObject(d.tools.ffmpeg);
+  asObject(d.tools.ffprobe);
+  asList(d.tools.encoders);
+  asList(d.sessions);
+  rowsOf(d.sessions);
+  for (const s of d.sessions) if (s.reasons) asList(s.reasons);
+  rowsOf(d.tuners);
+  for (const t of d.tuners || []) asList(t.viewers);
+  rowsOf(d.nextRecordings);
+  rowsOf(d.servers);
+  asObject(tasks);
+  asList(tasks.failed);
+  rowsOf(tasks.failed);
+  if (tasks.queued != null) asObject(tasks.queued);
+  return { d, tasks };
+}
+
 export const WHAT = {
   household: 'the profiles',
   dashboard: 'the dashboard',
