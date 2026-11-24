@@ -1,10 +1,15 @@
 // Settings → Server → Secure address (HTTPS) (v0.27): phones need a secure page to play encrypted channels and to
 // install Atomix. Tailscale (a real certificate, nothing to install on phones beyond the Tailscale app) or Atomix's
 // own home certificate (each phone installs it once), or off. The plain address is never affected.
-import { h, icon } from '../dom.js';
+// A card that loads and saves on its own: while the secure address is starting it asks again every 2 seconds, and
+// stops when it has started or the card has gone. A look while it is starting never writes over a typed port.
+import { html, useState, useRef, useCallback, useEffect, useLayoutEffect } from '../ui.js';
+import { Button, Icon } from '../ui/basics.js';
+import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
-import { button, toast, rovingRadios, field } from '../components.js';
+import { toast } from '../components.js';
 import { state } from '../app.js';
+import { useLatest } from './settings-save.js';
 
 const MODES = [
   ['tailscale', 'Use Tailscale (recommended)'],
@@ -12,43 +17,93 @@ const MODES = [
   ['off', 'Off'],
 ];
 
-/** A copy button for `text` (falls back to selecting it when the clipboard isn't available). */
-function copyButton(text, target) {
-  return button('Copy', {
-    variant: 'ghost',
-    onClick: async () => {
-      try {
-        await navigator.clipboard.writeText(text);
-        toast('Copied');
-      } catch {
-        const range = document.createRange();
-        range.selectNodeContents(target);
-        getSelection().removeAllRanges();
-        getSelection().addRange(range);
-      }
-    },
-  });
+/** Copy `text`; without the clipboard, select it in `target` instead (an element taken before the wait). */
+async function copy(text, target) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied');
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  }
 }
 
-const steps = (items) => h('ol', { class: 'https-steps' }, items.map((t) => h('li', {}, t)));
+// Preact sets a style through style.cssText, which Chrome writes into the markup only when it is read, so the style
+// attribute would come last; today's h() wrote it with setAttribute, in its place after inputmode. Put it back there
+// once, when the port field is first drawn (Preact keeps comparing with its own props, not with the attributes).
+const styleAfterInputmode = (el) => {
+  if (!el || el.__styled) return;
+  el.__styled = true;
+  const attrs = [...el.attributes].map((a) => [a.name, a.value]);
+  const style = attrs.find(([n]) => n === 'style');
+  const rest = attrs.filter(([n]) => n !== 'style');
+  const at = rest.findIndex(([n]) => n === 'inputmode') + 1;
+  if (!style || !at) return;
+  for (const [n] of attrs) el.removeAttribute(n);
+  for (const [n, v] of [...rest.slice(0, at), style, ...rest.slice(at)]) el.setAttribute(n, v);
+};
 
-export function httpsCard() {
-  const body = h('div', { class: 'stack' });
-  const card = h('section', { class: 'panel https-card' }, h('h2', {}, 'Secure address (HTTPS)'), body);
-  let st = null;
-  let poll = null;
-  const portInput = h('input', { type: 'number', name: 'httpsPort', min: 1, max: 65535, step: 1, class: 'input-year', inputmode: 'numeric', style: 'width: 11ch; max-width: none' }); // five digits, the padding and the spinner
-  // The card sits inside the Server tab's form: Enter here saves the port, not the whole form.
-  portInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      savePort();
+const Steps = ({ items }) => html`<ol class="https-steps">${items.map((t) => html`<li>${t}</li>`)}</ol>`;
+
+export function HttpsCard() {
+  // The latest answer, and whether it came from a look while starting (`poll`); a failed look's message replaces the
+  // card's body. `busy` is null until the card first says (no aria-busy before then), as today.
+  const [view, setView] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [focus, setFocus] = useState(null);
+  const body = useRef(null);
+  const port = useRef(null);
+  const address = useRef(null);
+  const command = useRef(null);
+  const written = useRef(null); // the port last written into its field
+  const ask = useLatest();
+  const st = view?.st;
+
+  async function load(poll = false) {
+    const current = ask();
+    let answer;
+    try {
+      answer = await api.get('/api/admin/https');
+    } catch (err) {
+      if (current()) setError(err.message);
+      return;
     }
-  });
-  const portSave = button('Save port', { variant: 'ghost', onClick: () => savePort() });
+    if (!current()) return;
+    // An answer that isn't one: what is shown stays (and "Starting…" goes).
+    if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) return setBusy((b) => (b ? false : b));
+    if (state.status) state.status.secureUrl = answer.listening ? answer.secureUrl : null;
+    setError(null);
+    setView({ st: answer, poll });
+    setBusy(Boolean(answer.busy));
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  // Still starting (Atomix just started, or another admin chose a mode): look again shortly, while the card is shown.
+  useEffect(() => {
+    if (!view?.st.busy) return;
+    const timer = setTimeout(() => load(true), 2000);
+    return () => clearTimeout(timer);
+  }, [view]);
+  // The port from the server goes in its field; a look while starting writes it only when it has changed.
+  useLayoutEffect(() => {
+    if (!view || !port.current) return;
+    const text = String(view.st.port);
+    if (!view.poll || text !== written.current) port.current.value = text;
+    written.current = text;
+  }, [view]);
+  // After a change: the control used (when it is still there and can take focus).
+  useLayoutEffect(() => {
+    if (!focus) return;
+    const el = focus.what === 'port' ? port.current : focus.what === 'retry' ? body.current?.querySelector('[data-retry]') : body.current?.querySelector(`[role=radio][data-v="${focus.what}"]`);
+    el?.focus();
+  }, [focus]);
 
-  /** Ask the server to apply `body` (a mode or a port), with "Starting…" until it answers. */
-  async function send(change, focusAfter) {
+  /** Ask the server to apply `change` (a mode or a port), with "Starting…" until it answers; then focus `what`. */
+  async function send(change, what) {
     setBusy(true);
     try {
       await api.put('/api/admin/settings', change);
@@ -56,103 +111,73 @@ export function httpsCard() {
       toast(err.message, { type: 'error' });
     }
     await load();
-    focusAfter?.()?.focus();
-  }
-  function setBusy(on) {
-    card.setAttribute('aria-busy', String(on));
-    for (const r of radios) r.disabled = on;
-    let note = body.querySelector('.https-busy');
-    if (on && !note) body.prepend((note = h('p', { class: 'https-busy muted', role: 'status' }, 'Starting…')));
-    if (!on) note?.remove();
+    setFocus((f) => ({ what, n: (f?.n || 0) + 1 }));
   }
   function savePort() {
-    const n = Number(portInput.value);
+    const n = Number(port.current.value);
     if (!Number.isInteger(n) || n < 1 || n > 65535) return toast('Pick a port from 1 to 65535', { type: 'error' });
     if (n === st?.port) return;
-    send({ httpsPort: n }, () => portInput);
+    send({ httpsPort: n }, 'port');
   }
-  const radios = MODES.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: 'chip-radio', 'aria-checked': 'false', dataset: { v }, onClick: () => choose(v) }, label));
-  const group = rovingRadios(h('div', { role: 'radiogroup', class: 'smart-media', 'aria-label': 'Secure address' }, radios));
-
-  function choose(v) {
-    if (st?.mode === v) return;
-    send({ httpsMode: v }, () => radios.find((r) => r.dataset.v === v));
-  }
-  /** After a refusal (Tailscale not signed in, the admin command not run yet): ask again with the same mode. */
-  function tryAgain() {
-    send({ httpsMode: st.mode }, () => card.querySelector('[data-retry]'));
-  }
-
-  function draw() {
-    for (const r of radios) {
-      r.disabled = false;
-      r.setAttribute('aria-checked', String(r.dataset.v === st.mode));
+  // The card sits inside the Server tab's form: Enter here saves the port, not the whole form.
+  const portKey = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      savePort();
     }
+  };
+  const portRef = useCallback((el) => {
+    port.current = el;
+    styleAfterInputmode(el);
+  }, []);
+  const choose = (v) => st?.mode !== v && send({ httpsMode: v }, v);
+  // After a refusal (Tailscale not signed in, the admin command not run yet): ask again with the same mode.
+  const tryAgain = () => send({ httpsMode: st.mode }, 'retry');
+
+  return html`<${Panel} title="Secure address (HTTPS)" class="https-card" aria-busy=${busy == null ? undefined : String(busy)}>
+    <div class="stack" ref=${body}>${error ? html`<p class="form-error">${error}</p>` : st ? parts() : null}</div>
+  <//>`;
+
+  function parts() {
     const secureHere = window.isSecureContext && location.protocol === 'https:';
-    const parts = [
-      h('p', {}, secureHere ? 'This page is secure.' : 'This page isn’t secure (http://).'),
-      h('p', { class: 'muted' }, 'Phones need it to play encrypted channels and to install Atomix. The plain address keeps working as it is.'),
-      group,
+    const on = MODES.some(([v]) => v === st.mode) ? st.mode : MODES[0][0]; // the one tab stop, as rovingRadios() picks it
+    return [
+      busy ? html`<p class="https-busy muted" role="status">Starting…</p>` : null,
+      html`<p>${secureHere ? 'This page is secure.' : 'This page isn’t secure (http://).'}</p>`,
+      html`<p class="muted">Phones need it to play encrypted channels and to install Atomix. The plain address keeps working as it is.</p>`,
+      html`<div role="radiogroup" class="smart-media" aria-label="Secure address">
+        ${MODES.map(([v, label]) => html`<button key=${v} type="button" role="radio" class="chip-radio" aria-checked=${String(v === st.mode)} data-v=${v} tabindex=${v === on ? 0 : -1} disabled=${Boolean(busy)} onClick=${() => choose(v)}>${label}</button>`)}
+      </div>`,
+      st.listening && st.secureUrl
+        ? html`<div class="https-line"><span>Secure address: </span><code class="https-address" ref=${address}>${st.secureUrl}</code><${Button} label="Copy" variant="ghost" onClick=${() => copy(st.secureUrl, address.current)} /></div>`
+        : null,
+      st.sentence ? html`<p class="notice" role="status"><${Icon} name="info" />${` ${st.sentence}`}</p>` : null,
+      st.sentence && st.command ? html`<div class="https-line"><code class="https-command" ref=${command}>${st.command}</code><${Button} label="Copy" variant="ghost" onClick=${() => copy(st.command, command.current)} /></div>` : null,
+      st.sentence && st.mode !== 'off' ? html`<div><${Button} label="Try again" variant="secondary" onClick=${tryAgain} attrs=${{ 'data-retry': '' }} /></div>` : null,
+      html`<div class="https-line">
+        <${Field} label="HTTPS port" hint=${st.portFixed ? 'Set by ATOMIX_HTTPS_PORT where Atomix is started.' : 'Phones add it to the address. The plain address keeps its own port.'}>
+          <input type="number" name="httpsPort" min="1" max="65535" step="1" class="input-year" inputmode="numeric" style="width: 11ch; max-width: none" readOnly=${Boolean(st.portFixed)} ref=${portRef} onKeyDown=${portKey} />
+        <//>
+        ${st.portFixed ? null : html`<${Button} label="Save port" variant="ghost" onClick=${savePort} />`}
+      </div>`,
+      st.mode === 'tailscale'
+        ? [
+            html`<h3>Tailscale</h3>`,
+            html`<${Steps}
+              items=${['Install Tailscale on this computer and on each phone, signed in to the same account.', 'In Tailscale’s admin page, turn on HTTPS certificates (DNS → HTTPS Certificates).', 'Choose “Use Tailscale” here. Phones then open the secure address above, at home or away.']}
+            />`,
+          ]
+        : null,
+      st.mode === 'own'
+        ? [
+            html`<h3>Atomix’s own certificate</h3>`,
+            html`<p class="muted">Each phone installs Atomix’s home certificate once, then opens the secure address above while it’s at home.</p>`,
+            html`<p><strong>Android: </strong><a href=${st.own?.caDownload || '/tls/atomix-home-ca.crt'}>Download the certificate</a></p>`,
+            html`<${Steps} items=${['Settings → Security → Encryption & credentials → Install a certificate → CA certificate.', 'Pick the downloaded atomix-home-ca.crt.']} />`,
+            html`<p><strong>iPhone: </strong><a href=${st.own?.profileDownload || '/tls/atomix-home-ca.mobileconfig'}>Download the profile</a> (open this link in Safari)</p>`,
+            html`<${Steps} items=${['Settings → Profile Downloaded → Install.', 'Settings → General → About → Certificate Trust Settings → turn on “Atomix home CA”.']} />`,
+          ]
+        : null,
     ];
-    if (st.listening && st.secureUrl) {
-      const addr = h('code', { class: 'https-address' }, st.secureUrl);
-      parts.push(h('div', { class: 'https-line' }, h('span', {}, 'Secure address: '), addr, copyButton(st.secureUrl, addr)));
-    }
-    if (st.sentence) {
-      parts.push(h('p', { class: 'notice', role: 'status' }, icon('info'), ` ${st.sentence}`));
-      if (st.command) {
-        const cmd = h('code', { class: 'https-command' }, st.command);
-        parts.push(h('div', { class: 'https-line' }, cmd, copyButton(st.command, cmd)));
-      }
-      if (st.mode !== 'off') parts.push(h('div', {}, button('Try again', { variant: 'secondary', onClick: tryAgain, attrs: { 'data-retry': '' } })));
-    }
-    portInput.value = String(st.port);
-    portInput.readOnly = Boolean(st.portFixed);
-    parts.push(
-      h(
-        'div',
-        { class: 'https-line' },
-        field('HTTPS port', portInput, st.portFixed ? 'Set by ATOMIX_HTTPS_PORT where Atomix is started.' : 'Phones add it to the address. The plain address keeps its own port.'),
-        st.portFixed ? null : portSave,
-      ),
-    );
-    if (st.mode === 'tailscale') {
-      parts.push(
-        h('h3', {}, 'Tailscale'),
-        steps([
-          'Install Tailscale on this computer and on each phone, signed in to the same account.',
-          'In Tailscale’s admin page, turn on HTTPS certificates (DNS → HTTPS Certificates).',
-          'Choose “Use Tailscale” here. Phones then open the secure address above, at home or away.',
-        ]),
-      );
-    }
-    if (st.mode === 'own') {
-      parts.push(
-        h('h3', {}, 'Atomix’s own certificate'),
-        h('p', { class: 'muted' }, 'Each phone installs Atomix’s home certificate once, then opens the secure address above while it’s at home.'),
-        h('p', {}, h('strong', {}, 'Android: '), h('a', { href: st.own?.caDownload || '/tls/atomix-home-ca.crt' }, 'Download the certificate')),
-        steps(['Settings → Security → Encryption & credentials → Install a certificate → CA certificate.', 'Pick the downloaded atomix-home-ca.crt.']),
-        h('p', {}, h('strong', {}, 'iPhone: '), h('a', { href: st.own?.profileDownload || '/tls/atomix-home-ca.mobileconfig' }, 'Download the profile'), ' (open this link in Safari)'),
-        steps(['Settings → Profile Downloaded → Install.', 'Settings → General → About → Certificate Trust Settings → turn on “Atomix home CA”.']),
-      );
-    }
-    body.replaceChildren(...parts);
   }
-
-  async function load() {
-    try {
-      st = await api.get('/api/admin/https');
-    } catch (err) {
-      body.replaceChildren(h('p', { class: 'form-error' }, err.message));
-      return;
-    }
-    if (state.status) state.status.secureUrl = st.listening ? st.secureUrl : null;
-    draw();
-    setBusy(Boolean(st.busy));
-    // Still starting (Atomix just started, or another admin chose a mode): look again shortly, while the card is shown.
-    clearTimeout(poll);
-    if (st.busy) poll = setTimeout(() => card.isConnected && load(), 2000);
-  }
-  load();
-  return card;
 }

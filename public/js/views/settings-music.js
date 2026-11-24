@@ -2,10 +2,10 @@
 // Last.fm fields of Settings → Server. Every profile has its own (Kids included); none of it shows another profile's.
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../ui.js';
 import { Button } from '../ui/basics.js';
-import { Field } from '../ui/forms.js';
+import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
-import { h, timeAgo } from '../dom.js';
-import { toast, announce, field } from '../components.js';
+import { timeAgo } from '../dom.js';
+import { toast, announce } from '../components.js';
 import { useLatest } from './settings-save.js';
 
 const when = (ms) => (ms ? timeAgo(ms) : null);
@@ -286,18 +286,18 @@ export function ScrobblingCard() {
   </section>`;
 }
 
-/** Settings → Server: the Last.fm API account (saved with the rest of the server settings). */
-export function lastfmFields(s) {
-  const key = h('input', { type: 'text', name: 'lastfmApiKey', value: s.lastfmApiKey || '', autocomplete: 'off', spellcheck: 'false' });
-  const secret = h('input', { type: 'password', name: 'lastfmSecret', value: s.lastfmSecret || '', autocomplete: 'off', spellcheck: 'false' });
-  const el = h(
-    'section',
-    { class: 'panel lastfm-card' },
-    h('h2', {}, 'Last.fm scrobbling'),
-    h('p', { class: 'muted' }, 'Lets each profile connect its Last.fm account. ', h('a', { href: 'https://www.last.fm/api/account/create', target: '_blank', rel: 'noopener' }, 'Make an API account at last.fm'), ', then paste its key and shared secret here.'),
-    h('div', { class: 'form-grid' }, field('API key', key), field('Shared secret', secret)),
-  );
-  return { el, values: () => ({ lastfmApiKey: key.value.trim(), lastfmSecret: secret.value.trim() }) };
+/**
+ * Settings → Server: the Last.fm API account (saved with the rest of the server settings). `field(key)` is the Server
+ * form's: the input's ref (it is filled once) and the handler that keeps the form's value as it is typed.
+ */
+export function LastfmFields({ field }) {
+  return html`<${Panel} title="Last.fm scrobbling" class="lastfm-card">
+    <p class="muted">Lets each profile connect its Last.fm account. <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">Make an API account at last.fm</a>, then paste its key and shared secret here.</p>
+    <div class="form-grid">
+      <${Field} label="API key"><input type="text" name="lastfmApiKey" autocomplete="off" spellcheck=${false} ...${field('lastfmApiKey')} /><//>
+      <${Field} label="Shared secret"><input type="password" name="lastfmSecret" autocomplete="off" spellcheck=${false} ...${field('lastfmSecret')} /><//>
+    </div>
+  <//>`;
 }
 
 /** Settings → Profile → Quick Connect: type the code a TV shows to sign it in to this account. */

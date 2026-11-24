@@ -335,6 +335,119 @@ export function hwLabel(id, label, enc, encoders) {
   return [id, `${label}${enc && !encoders.includes(enc) ? ' (not detected)' : ''}`];
 }
 
+/** The Server tab's encoders (dashboard → tools → encoders): a list, else a LoadProblem. */
+export function serverEncoders(dash) {
+  return asList(asObject(asObject(dash).tools).encoders);
+}
+
+/** The household's web apps (Server → Home screen): a list of rows, else a LoadProblem. */
+export function asWebApps(apps) {
+  asList(apps).forEach(asObject);
+  return apps;
+}
+
+/**
+ * What the Casting devices list draws for an answer (or `{ error }` from a failed request): `{ error }`, `{ off }`, or
+ * `{ devices }`; null for an answer it can't draw (the list is left empty, as today's exception left it).
+ */
+export function castAnswer(r) {
+  if (r === null || typeof r !== 'object' || Array.isArray(r)) return null;
+  if (r.error) return { error: r.error };
+  if (!r.enabled) return { off: true };
+  if (!Array.isArray(r.devices) || !r.devices.every((d) => d !== null && typeof d === 'object' && typeof d.id === 'string')) return null;
+  return { devices: r.devices };
+}
+
+// The Server form's choices: [value, text]; HW_ACCEL also names the encoder each needs (for "(not detected)").
+export const RATING_COUNTRIES = [
+  ['NZ', 'New Zealand'],
+  ['AU', 'Australia'],
+  ['GB', 'United Kingdom'],
+  ['IE', 'Ireland'],
+  ['US', 'United States'],
+  ['CA', 'Canada'],
+];
+export const HW_ACCEL = [
+  ['none', 'None — CPU (libx264)', undefined],
+  ['nvenc', 'NVIDIA NVENC', 'h264_nvenc'],
+  ['qsv', 'Intel Quick Sync', 'h264_qsv'],
+  ['vaapi', 'VAAPI (Linux Intel/AMD)', 'h264_vaapi'],
+  ['amf', 'AMD AMF (Windows)', 'h264_amf'],
+  ['videotoolbox', 'Apple VideoToolbox', 'h264_videotoolbox'],
+];
+export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].map((p) => [p, p]);
+export const SOFTWARE_HEIGHTS = [[720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '2160p (4K)']];
+export const PICKER_IDLE = [
+  ['15', '15 minutes'],
+  ['30', '30 minutes'],
+  ['60', '1 hour'],
+  ['240', '4 hours'],
+  ['0', 'Never'],
+];
+export const QUALITIES = [
+  ['original', 'Original'],
+  ['1080', '1080p'],
+  ['720', '720p'],
+  ['480', '480p'],
+];
+export const DOWNLOAD_QUALITIES = [['480', '480p (smallest)'], ['720', '720p'], ['1080', '1080p (largest)']];
+
+// What an input holds once given x (h() gives nothing for null or false; a text input drops line breaks).
+const fieldText = (x) => (x == null || x === false ? '' : String(x).replace(/[\r\n]/g, ''));
+// A number input keeps only a number's text.
+const numberText = (x) => {
+  const t = fieldText(x);
+  return /^-?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$/.test(t) ? t : '';
+};
+// A select shows the option whose value matches, else its first option.
+const choiceText = (options, x) => (options.some(([v]) => String(v) === String(x)) ? String(x) : options.length ? String(options[0][0]) : '');
+
+/**
+ * The Server form's values as its fields first hold them, from the saved settings (`themeIds`: the themes' ids, the
+ * Default theme's options): text as text, numbers and choices as text, switches as true/false. serverPayload() of an
+ * untouched form's values is what today's page sends.
+ */
+export function serverValues(s, themeIds) {
+  const themes = themeIds.map((id) => [id, id]);
+  return {
+    serverName: fieldText(s.serverName),
+    loginMessage: fieldText(s.loginMessage),
+    defaultTheme: choiceText(themes, s.defaultTheme),
+    scanIntervalMinutes: numberText(s.scanIntervalMinutes),
+    remoteSyncHours: numberText(s.remoteSyncHours ?? 6),
+    thumbCacheMB: numberText(s.thumbCacheMB ?? 2048),
+    tmdbApiKey: fieldText(s.tmdbApiKey),
+    metadataLanguage: fieldText(s.metadataLanguage),
+    ratingCountry: choiceText(RATING_COUNTRIES, s.ratingCountry),
+    transcodingEnabled: Boolean(s.transcodingEnabled),
+    hwAccel: choiceText(HW_ACCEL, s.hwAccel),
+    x264Preset: choiceText(PRESETS, s.x264Preset),
+    maxTranscodes: numberText(s.maxTranscodes),
+    maxSoftwareHeight: choiceText(SOFTWARE_HEIGHTS, String(s.maxSoftwareHeight || 1080)),
+    defaultQuality: choiceText(QUALITIES, s.defaultQuality),
+    pickerIdleMinutes: choiceText(PICKER_IDLE, String(s.pickerIdleMinutes ?? 30)),
+    podcastCheckHours: numberText(s.podcastCheckHours ?? 6),
+    vaapiDevice: fieldText(s.vaapiDevice),
+    previewsEnabled: Boolean(s.previewsEnabled),
+    cardClips: s.cardClips !== false,
+    introDetection: Boolean(s.introDetection),
+    communityTimestamps: s.communityTimestamps !== false,
+    onlineTrailers: s.onlineTrailers !== false,
+    onlineLyrics: s.onlineLyrics !== false,
+    quickConnect: s.quickConnect !== false,
+    downloadsEnabled: s.downloadsEnabled !== false,
+    downloadsDir: fieldText(s.downloadsDir || ''),
+    downloadsCacheGb: numberText(s.downloadsCacheGb ?? 50),
+    downloadQuality: choiceText(DOWNLOAD_QUALITIES, String(s.downloadQuality || '720')),
+    downloadOfflineDays: numberText(s.downloadOfflineDays ?? 30),
+    downloadDeviceGb: numberText(s.downloadDeviceGb ?? 20),
+    castEnabled: s.castEnabled !== false,
+    castBaseUrl: fieldText(s.castBaseUrl || ''),
+    lastfmApiKey: fieldText(s.lastfmApiKey || ''),
+    lastfmSecret: fieldText(s.lastfmSecret || ''),
+  };
+}
+
 /** The Server form's save object, from the fields' plain values (numbers and choices as text, switches as booleans). */
 export function serverPayload(v) {
   return {

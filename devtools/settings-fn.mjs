@@ -838,6 +838,108 @@ for (const theme of desktop('server')) {
     ok('typing in Server name survives the cast devices and HTTPS answers', answered && (await name.inputValue()) === 'Typed while loading', `${answered} "${await name.inputValue()}"`);
     await off1();
     await off2();
+
+    // A save keeps what is typed; then, in today's order, the cast devices are asked for again, /api/status is read and
+    // its server name goes in the brand.
+    await load(page, '#/settings/server');
+    const login = page.getByLabel('Sign-in page message', { exact: true });
+    await login.fill('Typed before saving');
+    const r0 = s.requests.length;
+    const n3 = await toastCount(page);
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    const saved = await toastSince(page, n3, 'Saved');
+    await settle(page);
+    const asked = s.requests.slice(r0).map((r) => `${r.method} ${r.path}`);
+    const at = (x) => asked.indexOf(x);
+    const brand = (await page.locator('.brand-name').first().textContent().catch(() => null))?.trim();
+    ok('a save toasts "Saved" and keeps what was typed; then GET /api/cast/devices, then GET /api/status, and the brand shows its server name',
+      saved && (await login.inputValue()) === 'Typed before saving' && at('PUT /api/admin/settings') >= 0 && at('PUT /api/admin/settings') < at('GET /api/cast/devices') && at('GET /api/cast/devices') < at('GET /api/status') && brand === s.status.serverName,
+      `${saved} "${await login.inputValue()}" ${asked.join(', ')} brand "${brand}"`);
+    // A failed save says what went wrong, and nothing reaches the console.
+    const e1 = s.errors.length;
+    const offPut = await override(page, '/api/admin/settings', (route) => json(route, { error: 'The database is busy.' }, 500), 'PUT');
+    const n4 = await toastCount(page);
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    const failedSave = await toastSince(page, n4, 'The database is busy.');
+    await sleep(500);
+    forgiveNoise(s, e1);
+    ok('(new) a failed save toasts "The database is busy." and nothing in the console', failedSave && s.errors.length === e1, s.errors.slice(e1).map((e) => e.split('\n')[0]).join(' | '));
+    await offPut();
+
+    // Web apps: Remove asks first, sends the DELETE and reads the list again; Edit → Save reads it again and puts focus
+    // on the row's first button.
+    await load(page, '#/settings/server');
+    await rowAct(page, 'Router', 'Edit');
+    const edit = dialog(page, 'Edit Router');
+    await edit.waitFor({ timeout: 4000 });
+    const w0 = s.requests.length;
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await until(page, () => !document.querySelector('dialog[open]'), null, 4000);
+    await settle(page);
+    // Focus: Edit Router where the row's buttons show (as today); where they are folded into "…" (Orbit), the row's "…"
+    // (new: today's rebuilt list dropped the "…" the dialog returns focus to, so focus fell to the page).
+    const editRouter = page.getByRole('button', { name: 'Edit Router', exact: true });
+    const wide = await editRouter.isVisible().catch(() => false);
+    const routerFocus = wide ? editRouter : page.getByRole('button', { name: 'More options for Router', exact: true });
+    ok(wide ? 'Edit Router → Save sends PATCH /api/admin/web-apps/9601, reads the list again and focuses Edit Router' : '(new) Edit Router → Save sends PATCH /api/admin/web-apps/9601, reads the list again and focus stays on the row\'s "…"',
+      sentOf(page, 'PATCH', /^\/api\/admin\/web-apps\/9601$/).length === 1 && s.requests.slice(w0).some((r) => r.method === 'GET' && r.path === '/api/admin/web-apps') && (await isFocused(routerFocus)),
+      await focusText(page));
+    await rowAct(page, 'Router', 'Remove');
+    const removeApp = dialog(page, 'Remove Router?');
+    ok('Remove (a web app) asks first', await removeApp.waitFor({ timeout: 4000 }).then(() => true, () => false));
+    const w1 = s.requests.length;
+    await removeApp.getByRole('button', { name: 'Remove', exact: true }).click();
+    await settle(page);
+    ok('… then sends DELETE /api/admin/web-apps/9601 and reads the list again',
+      sentOf(page, 'DELETE', /^\/api\/admin\/web-apps\/9601$/).length === 1 && s.requests.slice(w1).some((r) => r.method === 'GET' && r.path === '/api/admin/web-apps'));
+
+    // The HTTPS card while the secure address is starting: it asks again every 2 s, what is typed stays (the form's
+    // fields and the port), and the asking stops once it has started, and when the page is left.
+    let busy = true;
+    const httpsAsks = () => s.requests.filter((r) => r.path === '/api/admin/https').length;
+    const offH = await override(page, '/api/admin/https', (route) => json(route, { mode: 'own', port: 9443, listening: false, secureUrl: null, sentence: null, command: null, name: null, portFixed: false, busy, own: null }));
+    await load(page, '#/settings/server');
+    const name2 = page.getByLabel('Server name', { exact: true });
+    const port = page.getByLabel('HTTPS port', { exact: true });
+    await name2.fill('Typed while starting');
+    await port.fill('9555');
+    const h0 = httpsAsks();
+    await sleep(4500);
+    const polled = httpsAsks() - h0;
+    ok('while the secure address is starting, the card asks again every 2 s (2 or more in 4.5 s) and Server name keeps what is typed', polled >= 2 && (await name2.inputValue()) === 'Typed while starting', `${polled} asks, "${await name2.inputValue()}"`);
+    ok('(new) … and the HTTPS port keeps what is typed', (await port.inputValue()) === '9555', `"${await port.inputValue()}"`);
+    busy = false;
+    await sleep(2500);
+    const h1 = httpsAsks();
+    await sleep(4500);
+    ok('… and stops asking once it has started', httpsAsks() === h1, `${httpsAsks() - h1} more`);
+    busy = true;
+    await load(page, '#/settings/server');
+    await hashTo(page, '#/search');
+    const h2 = httpsAsks();
+    await sleep(4500);
+    ok('… and stops asking when the page is left', httpsAsks() === h2, `${httpsAsks() - h2} more`);
+    await offH();
+
+    // The cards that load themselves shrug off a failed or odd answer: the form is drawn and nothing reaches the console.
+    const odd = [
+      ['/api/cast/devices', '500', ANSWERS[500][0], 'The database is busy.'],
+      ['/api/cast/devices', 'null', ANSWERS.null[0], null],
+      ['/api/admin/https', 'null', ANSWERS.null[0], null],
+      ['/api/admin/arr', 'null', ANSWERS.null[0], null],
+    ];
+    for (const [path, kind, answer, says] of odd) {
+      const e0 = s.errors.length;
+      const off = await override(page, path, answer);
+      await load(page, '#/settings/server');
+      const drawn = await page.getByRole('button', { name: 'Save settings', exact: true }).isVisible().catch(() => false);
+      const said = !says || (await panel(page, 'Casting').locator('.cast-devices .error-text').innerText().catch(() => '')) === says;
+      await sleep(300);
+      forgiveNoise(s, e0);
+      const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
+      ok(`${kind === 'null' ? '(new) ' : ''}${path} answered ${kind}: the form is drawn${says ? `, the Devices list says "${says}"` : ''}, nothing in the console`, drawn && said && !errs.length, `drawn ${drawn}, said ${said}, errors: ${errs.join(' | ') || 'none'}`);
+      await off();
+    }
   });
 }
 
@@ -1087,6 +1189,12 @@ const SHAPES = [
   // Activity: a first page without its list of rows.
   ['activity', '/api/admin/activity', '{}', (route) => json(route, {}), didntGet('the activity')],
   ['activity', '/api/admin/activity', '{ entries: [null] }', (route) => json(route, { entries: [null], more: false }), didntGet('the activity')],
+  // Server: the dashboard (for the encoders) and the web apps are awaited like the settings, so they fail the same way;
+  // then answers that lack what the tab draws.
+  ...['/api/admin/dashboard', '/api/admin/web-apps'].flatMap((path) => Object.entries(ANSWERS).map(([kind, [answer, sentence]]) => ['server', path, `${kind} on ${path}`, answer, sentence('the server settings')])),
+  ['server', '/api/admin/dashboard', '{} on /api/admin/dashboard', (route) => json(route, {}), didntGet('the server settings')],
+  ['server', '/api/admin/dashboard', '{ tools: {} } on /api/admin/dashboard', (route) => json(route, { tools: {} }), didntGet('the server settings')],
+  ['server', '/api/admin/web-apps', '[null] on /api/admin/web-apps', (route) => json(route, [null]), didntGet('the server settings')],
 ];
 for (const theme of desktop('fail')) {
   await leg('fail', theme, { noErrorCheck: true }, async (s, ok) => {

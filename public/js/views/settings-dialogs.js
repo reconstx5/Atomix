@@ -1,5 +1,5 @@
 // Settings dialogs: the pop-ups the Settings tabs open (profile, library, connected server, collection, user), plus the
-// folder picker, the library picker and the `select` helper the tabs share. Moved out of settings.js unchanged.
+// folder picker, the library picker and the `select` helper they use. Moved out of settings.js unchanged.
 import { api } from '../api.js';
 import { h, icon, clear } from '../dom.js';
 import { button, toast, openDialog, field, toggle, spinner, avatar, AVATAR_NAMES, rovingRadios, TOASTS } from '../components.js';

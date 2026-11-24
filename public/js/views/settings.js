@@ -1,14 +1,11 @@
-// Settings: the page frame (heading, tab bar, the tab's content) as a Preact screen. A tab that has moved to Preact
-// registers in TAB with its own loadTab() and component; a tab that hasn't is still drawn by its older function
-// (settings-old.js) into a detached element whose nodes the screen puts on the page, as the title page does for books.
-// A tab whose data fails to load, or arrives as something it shouldn't be, says so inside the page, under the tab bar.
+// Settings: the page frame (heading, tab bar, the tab's content) as a Preact screen. Each tab registers in TAB with its
+// own loadTab() and component. A tab whose data fails to load, or arrives as something it shouldn't be, says so inside
+// the page, under the tab bar.
 import { html, useState, useRef, useCallback, useLayoutEffect, useAppState } from '../ui.js';
 import { Button, EmptyState, Icon } from '../ui/basics.js';
-import { h } from '../dom.js';
 import { toast } from '../components.js';
 import { visibleTabs, pickTab, loadProblem, LoadProblem, WHAT, isNetworkFailure } from '../settings-rules.js';
 import { isModuleMismatch } from '../offline/recover.js';
-import { OLD } from './settings-old.js';
 import * as profileTab from './settings-profile.js';
 import * as householdTab from './settings-household.js';
 import * as usersTab from './settings-users.js';
@@ -17,10 +14,11 @@ import * as dashboardTab from './settings-dashboard.js';
 import * as librariesTab from './settings-libraries.js';
 import * as pluginsTab from './settings-plugins.js';
 import * as activityTab from './settings-activity.js';
+import * as serverTab from './settings-server.js';
 import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
 
 /**
- * The tabs that have moved: TAB[id] = { loadTab, Tab }. loadTab() → Promise<data> fetches what must be there when the
+ * Every tab: TAB[id] = { loadTab, Tab }. loadTab() → Promise<data> fetches what must be there when the
  * tab shows; Tab({ data, reload }) draws it, and reload() → Promise<void> fetches again and redraws in place.
  */
 export const TAB = {
@@ -32,6 +30,7 @@ export const TAB = {
   plugins: { loadTab: pluginsTab.loadTab, Tab: pluginsTab.Tab },
   live: { loadTab: liveTab.loadTab, Tab: liveTab.Tab },
   activity: { loadTab: activityTab.loadTab, Tab: activityTab.Tab },
+  server: { loadTab: serverTab.loadTab, Tab: serverTab.Tab },
 };
 
 // What a tab's sentence names (WHAT knows Household as "household"). The Profile tab has none: it loads nothing of its
@@ -53,10 +52,7 @@ export async function load(params) {
     return { tabId: tab.id };
   }
   try {
-    if (TAB[tab.id]) return { tabId: tab.id, data: await TAB[tab.id].loadTab() };
-    const el = h('div', { class: 'settings-content' });
-    const leave = await OLD[tab.id](el);
-    return { tabId: tab.id, hosted: { el, leave: typeof leave === 'function' ? leave : null } };
+    return { tabId: tab.id, data: await TAB[tab.id].loadTab() };
   } catch (err) {
     if (isModuleMismatch(err)) throw err; // two versions of Atomix's files: the router's recovery reloads them
     const what = whatOf(tab.id);
@@ -91,33 +87,22 @@ export function Screen({ data }) {
   ];
 }
 
-/** The tab's content: the sentence of a failed load, a moved tab's component, or an older tab's nodes. */
+/** The tab's content: the sentence of a failed load, or the tab's component. */
 function Content({ data, cls }) {
   if (data.problem) {
     const retry = html`<${Button} label="Try again" variant="primary" onClick=${() => refreshView()} />`;
     return html`<div class=${cls}><${EmptyState} level=${2} title="Couldn't load this page" text=${data.problem} action=${retry} /></div>`;
   }
-  if (data.hosted) return html`<${Hosted} hosted=${data.hosted} cls=${cls} />`;
-  const moved = TAB[data.tabId];
-  if (moved && 'data' in data) return html`<div class=${cls}><${MovedTab} tab=${moved} id=${data.tabId} first=${data.data} /></div>`;
+  const entry = TAB[data.tabId];
+  if (entry && 'data' in data) return html`<div class=${cls}><${LoadedTab} tab=${entry} id=${data.tabId} first=${data.data} /></div>`;
   return html`<div class=${cls} />`;
 }
 
-/** An older tab, drawn by load() into a detached element: its nodes go on the page, and its cleanup runs on leaving. */
-function Hosted({ hosted, cls }) {
-  const box = useRef(null);
-  useLayoutEffect(() => {
-    box.current.append(...hosted.el.childNodes);
-    return () => hosted.leave?.();
-  }, []);
-  return html`<div class=${cls} ref=${box} />`;
-}
-
 /**
- * A moved tab with its data; reload() fetches again and redraws in place (a failure says so and keeps what shows).
+ * A tab with its data; reload() fetches again and redraws in place (a failure says so and keeps what shows).
  * Once the tab has gone, reload() asks for nothing and an answer still on its way is dropped.
  */
-function MovedTab({ tab, id, first }) {
+function LoadedTab({ tab, id, first }) {
   const [data, setData] = useState(() => first);
   const latest = useRef(0);
   const alive = useRef(true);

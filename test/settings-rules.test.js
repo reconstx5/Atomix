@@ -6,6 +6,7 @@ import {
   loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
   scanLine, asDashboard, asLibraries, asCollections, asPlugins, sourceStatus, asActivityPage, profileChoices, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
+  serverValues, serverEncoders, asWebApps, castAnswer, RATING_COUNTRIES, HW_ACCEL, PRESETS, SOFTWARE_HEIGHTS, PICKER_IDLE, QUALITIES, DOWNLOAD_QUALITIES,
 } from '../public/js/settings-rules.js';
 
 // The tabs pass timeAgo; here a stand-in that shows what it was given.
@@ -494,4 +495,75 @@ test('the Server form: trimming, numbers and the two fallbacks', () => {
   assert.strictEqual(out.scanIntervalMinutes, 120);
   assert.strictEqual(out.defaultQuality, 'original'); // choices stay text
   assert.strictEqual(out.downloadQuality, '720');
+});
+
+// The made-up /api/admin/settings answer (devtools/settings-fixtures.mjs), the parts the Server form reads.
+const savedSettings = {
+  serverName: 'Attic server', defaultTheme: 'orbit', tmdbApiKey: 'made-up-tmdb-key-0000', metadataLanguage: 'en-NZ', ratingCountry: 'NZ', scanIntervalMinutes: 120,
+  transcodingEnabled: true, hwAccel: 'nvenc', vaapiDevice: '/dev/dri/renderD128', x264Preset: 'veryfast', maxSoftwareHeight: 1080, maxTranscodes: 2, defaultQuality: 'original',
+  previewsEnabled: true, cardClips: false, introDetection: true, communityTimestamps: true, loginMessage: 'Welcome home. Ask Sam for an account.', thumbCacheMB: 4096,
+  remoteSyncHours: 12, castEnabled: true, castBaseUrl: '', plexClientId: null, onlineTrailers: true, onlineLyrics: false, pickerIdleMinutes: 60,
+  lastfmApiKey: 'made-up-lastfm-key-0000', lastfmSecret: 'made-up-lastfm-secret-0000', quickConnect: true, downloadsEnabled: true, downloadsDir: 'E:\\Atomix downloads',
+  downloadsCacheGb: 80, downloadQuality: '720', downloadOfflineDays: 30, downloadDeviceGb: 16, podcastCheckHours: 4, httpsMode: 'tailscale', httpsPort: 8443, requestUrl: 'http://10.0.0.20:5055',
+};
+const THEME_IDS = ['orbit', 'arctic', 'midnight'];
+test('the Server form starts from the saved settings as its fields would hold them', () => {
+  assert.deepEqual(serverValues(savedSettings, THEME_IDS), formValues);
+  const recorded = JSON.parse(readFileSync(new URL('../devtools/fixtures/settings-server-payload.json', import.meta.url), 'utf8'));
+  assert.deepEqual(serverPayload(serverValues(savedSettings, THEME_IDS)), recorded);
+});
+test('the Server form: a setting that is missing starts as the field would show it', () => {
+  const v = serverValues({}, THEME_IDS);
+  // Text fields: empty (an input given nothing), so trimming works.
+  for (const k of ['serverName', 'loginMessage', 'tmdbApiKey', 'metadataLanguage', 'vaapiDevice', 'downloadsDir', 'castBaseUrl', 'lastfmApiKey', 'lastfmSecret']) assert.strictEqual(v[k], '', k);
+  // Number fields: today's fallbacks, else empty (Number('') is 0, as today).
+  assert.deepEqual([v.scanIntervalMinutes, v.remoteSyncHours, v.thumbCacheMB, v.maxTranscodes, v.podcastCheckHours], ['', '6', '2048', '', '6']);
+  assert.deepEqual([v.downloadsCacheGb, v.downloadOfflineDays, v.downloadDeviceGb], ['50', '30', '20']);
+  // Choices: a value no option has is the first option, as a select shows it.
+  assert.deepEqual([v.defaultTheme, v.ratingCountry, v.hwAccel, v.x264Preset, v.defaultQuality], ['orbit', 'NZ', 'none', 'ultrafast', 'original']);
+  assert.deepEqual([v.maxSoftwareHeight, v.pickerIdleMinutes, v.downloadQuality], ['1080', '30', '720']);
+  // Switches: off unless on, or on unless off, as today.
+  assert.deepEqual([v.transcodingEnabled, v.previewsEnabled, v.introDetection], [false, false, false]);
+  assert.deepEqual([v.cardClips, v.communityTimestamps, v.onlineTrailers, v.onlineLyrics, v.quickConnect, v.downloadsEnabled, v.castEnabled], [true, true, true, true, true, true, true]);
+  const p = serverPayload(v);
+  assert.equal(p.serverName, 'Atomix');
+  assert.equal(p.metadataLanguage, 'en-US');
+  assert.strictEqual(p.scanIntervalMinutes, 0);
+  // null, false, odd text: what an input given that holds.
+  const odd = serverValues({ serverName: null, loginMessage: false, scanIntervalMinutes: 'soon', maxTranscodes: '3', tmdbApiKey: 'a\nb', defaultTheme: 'gone', hwAccel: 'qsv' }, []);
+  assert.deepEqual([odd.serverName, odd.loginMessage, odd.scanIntervalMinutes, odd.maxTranscodes, odd.tmdbApiKey, odd.defaultTheme, odd.hwAccel], ['', '', '', '3', 'ab', '', 'qsv']);
+});
+test('the Server form\'s choices', () => {
+  assert.deepEqual(RATING_COUNTRIES.map(([v]) => v), ['NZ', 'AU', 'GB', 'IE', 'US', 'CA']);
+  assert.deepEqual(HW_ACCEL.map(([id, label, enc]) => hwLabel(id, label, enc, ['h264_nvenc'])), [
+    ['none', 'None — CPU (libx264)'],
+    ['nvenc', 'NVIDIA NVENC'],
+    ['qsv', 'Intel Quick Sync (not detected)'],
+    ['vaapi', 'VAAPI (Linux Intel/AMD) (not detected)'],
+    ['amf', 'AMD AMF (Windows) (not detected)'],
+    ['videotoolbox', 'Apple VideoToolbox (not detected)'],
+  ]);
+  assert.deepEqual(PRESETS.map(([v]) => v), ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']);
+  assert.deepEqual(SOFTWARE_HEIGHTS, [[720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '2160p (4K)']]);
+  assert.deepEqual(PICKER_IDLE.map(([v]) => v), ['15', '30', '60', '240', '0']);
+  assert.deepEqual(QUALITIES.map(([v]) => v), ['original', '1080', '720', '480']);
+  assert.deepEqual(DOWNLOAD_QUALITIES, [['480', '480p (smallest)'], ['720', '720p'], ['1080', '1080p (largest)']]);
+});
+test('the Server tab\'s other answers: the encoders and the web apps', () => {
+  assert.deepEqual(serverEncoders({ tools: { encoders: ['libx264'] } }), ['libx264']);
+  assert.deepEqual(serverEncoders({ tools: { encoders: [] } }), []); // ffmpeg not found
+  for (const bad of [null, {}, { tools: null }, { tools: {} }, { tools: { encoders: 'libx264' } }, []]) assert.throws(() => serverEncoders(bad), LoadProblem, JSON.stringify(bad));
+  const apps = [{ id: 1, name: 'Router', url: 'http://10.0.0.1', kids: false, image: null }];
+  assert.equal(asWebApps(apps), apps);
+  assert.deepEqual(asWebApps([]), []);
+  for (const bad of [null, {}, [null], ['Router']]) assert.throws(() => asWebApps(bad), LoadProblem, JSON.stringify(bad));
+});
+test('what the cast devices list shows for an answer', () => {
+  const devices = [{ id: 'cc:1', name: 'Lounge TV', kind: 'chromecast', model: null, busy: false }];
+  assert.deepEqual(castAnswer({ enabled: true, devices }), { devices });
+  assert.deepEqual(castAnswer({ enabled: true, devices: [] }), { devices: [] });
+  assert.deepEqual(castAnswer({ enabled: false, devices: [] }), { off: true });
+  assert.deepEqual(castAnswer({ error: 'The database is busy.' }), { error: 'The database is busy.' });
+  // Not an answer the list can draw: nothing is drawn (today's list was left empty by the exception).
+  for (const bad of [null, 'x', [], { enabled: true }, { enabled: true, devices: [null] }, { enabled: true, devices: [{ name: 'No id' }] }]) assert.equal(castAnswer(bad), null, JSON.stringify(bad));
 });
