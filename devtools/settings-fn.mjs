@@ -1,13 +1,13 @@
 // Settings' behaviour on the made-up Settings data (settings-fixtures.mjs), through what a person can reach (roles,
-// labels, text, the address and the requests the page makes), never the screen's own parts, so it keeps passing when
-// the tabs are rewritten as Preact components. Prints PASS/FAIL lines and ALL PASS; exit 1 on a FAIL. Desktop
+// labels, text, the address and the requests the page makes), never the screen's own parts, so it passed on the page
+// before the move to Preact and passes on the Preact page now. Prints PASS/FAIL lines and ALL PASS; exit 1 on a FAIL. Desktop
 // (1366×900) on Midnight and Orbit; the `phone` leg on Orbit at 390×844.
 //   BASE=http://localhost:8800 node devtools/settings-fn.mjs [tabs appearance menu profile household libraries users plugins server live dashboard activity fail leaks phone]
 // THEMES=midnight narrows the desktop legs. RECORD=1 writes fixtures/settings-server-payload.json from the page (the
 // Server tab's untouched save) instead of comparing with it.
-// Checks named "(new)" describe what only the Preact move brings (the spec's "Changes on purpose": a failed load shown
-// inside the tab, focus kept after an in-place reload and across the Dashboard's refresh); they fail on the page before
-// the move. Every other check describes today's page and must pass on it.
+// Checks named "(new)" describe what the Preact page does that the page before it did not (a failed load shown inside
+// the tab, focus kept after an in-place reload and across the Dashboard's refresh, a failed read after an action kept
+// quiet); they failed on the page before the move. Every other check passed on both.
 // Prefs: each leg reads the profile's prefs and display name first and puts them back at the end (PATCH /api/me is the
 // only write that reaches the server; everything else is answered by the fixtures).
 import fs from 'node:fs';
@@ -102,11 +102,22 @@ function instrument({ gateId, gateNow, timers }) {
   const name = (t) => (t === window ? 'window' : t === document ? 'document' : t === document.documentElement ? 'html' : t === document.body ? 'body' : `media ${t.media}`);
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
+  // A listener's whole stack (not the usual 10 frames), so one added by a shared helper deep under Settings code is
+  // still seen as Settings'.
+  const deepWhere = () => {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 100;
+    try {
+      return (new Error().stack || '').split('\n').slice(3).join('\n'); // from the caller of the wrapper on
+    } finally {
+      Error.stackTraceLimit = limit;
+    }
+  };
   EventTarget.prototype.addEventListener = function (type, fn, options) {
     if (fn && kept(this)) {
       const key = keyOf(this, type, fn, options);
       if (!live.has(key)) {
-        const stack = where();
+        const stack = deepWhere();
         if (settings(stack)) addedBySettings++;
         live.set(key, { target: name(this), type, stack });
         if (options?.once) add.call(this, type, () => live.delete(key), { once: true, capture: Boolean(options.capture) });
@@ -689,6 +700,30 @@ for (const theme of desktop('users')) {
     await sleep(300);
     ok('Delete sends DELETE /api/users/9201', sentOf(page, 'DELETE', /^\/api\/users\/9201$/).length === 1);
     await settle(page);
+    // An edit saved, then the list read again fails (500, then null): the sentence as a toast, the rows stay, the focus
+    // stays where the dialog left it, nothing in the console.
+    for (const [kind, answer, text] of [['500', (route) => json(route, { error: 'The database is busy.' }, 500), 'The database is busy.'], ['null', (route) => json(route, null), didntGet('the people')]]) {
+      await load(page, '#/settings/users');
+      const rowsBefore = await page.getByRole('table').getByRole('row').count();
+      await rowAct(page, 'sam', 'Edit');
+      const edit = dialog(page, 'Edit sam');
+      await edit.waitFor({ timeout: 4000 });
+      const off = await override(page, '/api/users', answer);
+      const n = await toastCount(page);
+      const e0 = s.errors.length;
+      await edit.getByRole('button', { name: 'Save', exact: true }).click();
+      const said = await toastSince(page, n, text);
+      await until(page, () => !document.querySelector('dialog[open]'), null, 3000);
+      await sleep(300);
+      forgiveNoise(s, e0);
+      const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
+      const rows = await page.getByRole('table').getByRole('row').count();
+      const focused = (await isFocused(page.getByRole('button', { name: 'Edit sam', exact: true }))) || (await isFocused(page.getByRole('button', { name: 'More options for sam', exact: true })));
+      ok(`an edit saved, then the list's re-read answered ${kind}: the toast "${text}", the rows stay, focus on sam's row, nothing in the console`,
+        sentOf(page, 'PATCH', /^\/api\/users\/9201$/).length > 0 && said && rows === rowsBefore && rows > 1 && focused && !errs.length,
+        `toast ${said}, rows ${rowsBefore} -> ${rows}, focus ${await focusText(page)}, errors: ${errs.join(' | ') || 'none'}`);
+      await off();
+    }
   });
 }
 
@@ -855,7 +890,24 @@ for (const theme of desktop('server')) {
     ok('a save toasts "Saved" and keeps what was typed; then GET /api/cast/devices, then GET /api/status, and the brand shows its server name',
       saved && (await login.inputValue()) === 'Typed before saving' && at('PUT /api/admin/settings') >= 0 && at('PUT /api/admin/settings') < at('GET /api/cast/devices') && at('GET /api/cast/devices') < at('GET /api/status') && brand === s.status.serverName,
       `${saved} "${await login.inputValue()}" ${asked.join(', ')} brand "${brand}"`);
+    // Fields changed with no event (a password manager, autofill): the save sends what the fields show, as today's
+    // page read them at submit.
+    {
+      await load(page, '#/settings/server');
+      const lyrics = page.getByRole('switch', { name: /^Online lyrics/ });
+      const was = await lyrics.isChecked();
+      await page.getByLabel('Server name', { exact: true }).evaluate((el) => { el.value = 'Filled with no event'; });
+      await page.getByLabel('Default quality for everyone', { exact: true }).evaluate((el) => { el.value = '480'; });
+      await lyrics.evaluate((el) => { el.checked = !el.checked; });
+      const r0 = page.__sent.length;
+      await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+      await until(page, () => window.__toasts.some((t) => t.includes('Saved')), null, 4000);
+      const sent = page.__sent.slice(r0).filter((x) => x.method === 'PUT' && x.path === '/api/admin/settings').at(-1)?.body;
+      ok('fields changed with no event are sent as they show (Server name, Default quality, Online lyrics)', sent?.serverName === 'Filled with no event' && sent?.defaultQuality === '480' && sent?.onlineLyrics === !was, JSON.stringify(sent && { serverName: sent.serverName, defaultQuality: sent.defaultQuality, onlineLyrics: sent.onlineLyrics }));
+      await settle(page);
+    }
     // A failed save says what went wrong, and nothing reaches the console.
+    await load(page, '#/settings/server');
     const e1 = s.errors.length;
     const offPut = await override(page, '/api/admin/settings', (route) => json(route, { error: 'The database is busy.' }, 500), 'PUT');
     const n4 = await toastCount(page);
@@ -1366,6 +1418,33 @@ for (const theme of desktop('fail')) {
         ok(name, false, `did not run: ${String(e.message || e).split('\n')[0]}`);
       }
     }
+    // A network failure is said after 400 ms, as the router waits for its own pages: a page being reloaded or closed
+    // mid-load (its requests fail as it goes) never flashes "Can't reach the Atomix server" on its way out.
+    {
+      const name = '(new) a tab whose request fails on the network says "Can\'t reach the Atomix server…" only after about 400 ms';
+      try {
+        await load(page, '#/settings/profile');
+        let fail;
+        const gate = new Promise((r) => (fail = r));
+        const off = await override(page, '/api/users', async (route) => {
+          await gate;
+          return route.abort('failed');
+        });
+        await hashTo(page, '#/settings/users', { wait: false });
+        await sleep(300);
+        const t0 = Date.now();
+        fail();
+        let after = null;
+        for (let t = 0; t < 40 && after === null; t++) {
+          await sleep(25);
+          if ((await mainText(page)).includes("Can't reach the Atomix server")) after = Date.now() - t0;
+        }
+        ok(name, after !== null && after >= 350, after === null ? 'never said' : `said ${after} ms after the failure`);
+        await off();
+      } catch (e) {
+        ok(name, false, `did not run: ${String(e.message || e).split('\n')[0]}`);
+      }
+    }
     // The cards that load themselves, answered null or {}: the page stays, the card keeps what it shows and says nothing
     // new (no JavaScript error's words), the other cards draw, and still do after a redraw (a pref saved on Profile, the
     // 5-second refresh on the Dashboard); nothing in the console.
@@ -1439,24 +1518,28 @@ for (const theme of desktop('leaks')) {
     ok('5 s after 180 visits left at once: no setInterval/setTimeout from Settings still pending', after.settings.length === 0, after.settings.slice(0, 3).join(' | '));
     ok('… no more intervals pending than before the visits', after.intervals <= base.intervals, `${base.intervals} -> ${after.intervals}`);
     ok('… no more timeouts pending than before the visits', after.timeouts <= base.timeouts, `${base.timeouts} -> ${after.timeouts}`);
-    // Listeners on window, document, <html>, <body> and media queries: the same count as before the visits.
-    const extra = afterL.list.filter((l) => { const i = baseL.list.indexOf(l); if (i < 0) return true; baseL.list.splice(i, 1); return false; });
-    ok('… no listeners left on window, document, <html>, <body> or a media query (none more than before the visits)', afterL.count <= baseL.count && !afterL.settings.length, `${baseL.count} -> ${afterL.count} (added by Settings during the visits: ${afterL.settingsMade - baseL.settingsMade})${extra.length ? `; new: ${[...new Set(extra)].slice(0, 4).join(' | ')}` : ''}${afterL.settings.length ? `; from Settings: ${afterL.settings.slice(0, 3).join(' | ')}` : ''}`);
+    // Listeners on window, document, <html>, <body> and media queries: none that Settings code added (its whole stack
+    // is read) is still there. Listeners the rest of the app adds as it goes are listed, not judged: the page the leg
+    // ends on (Search) adds its own keydown/keyup when it follows the focus, at a moment that varies run to run (it
+    // made the count read 54 -> 56 in one run of two). A listener Settings leaves behind fails this, as a deliberate
+    // one did when it was tried.
+    const fromSettings = new Set(afterL.settings);
+    const extra = afterL.list.filter((l) => { const i = baseL.list.indexOf(l); if (i < 0) return !fromSettings.has(l); baseL.list.splice(i, 1); return false; });
+    ok('… no listener added by Settings code left on window, document, <html>, <body> or a media query', !afterL.settings.length, `${baseL.count} -> ${afterL.count} (added by Settings during the visits: ${afterL.settingsMade - baseL.settingsMade})${extra.length ? `; new, from the rest of the app: ${[...new Set(extra)].slice(0, 4).join(' | ')}` : ''}${afterL.settings.length ? `; from Settings: ${afterL.settings.slice(0, 3).join(' | ')}` : ''}`);
   });
 }
 
 // ---------------- phone: the chip row keeps the chosen chip in view ----------------
 // First, #/settings/server opened by address (the leg's first load, so a fresh page). Asserted: the row overflows, is
 // scrolled at least 80% of the way to its end, the Server chip's left edge is inside the row and at least 40 px of
-// the chip shows. NOT asserted: the whole chip inside the row. Today's page measures the row in the frame after
-// drawing, before the fonts have widened the chips, and on Orbit stops short (scrollLeft 668 of 747, the chip's right
-// edge 46 px past the row's): the font race, the reason compare.mjs masks the row. Measured on 12 fresh loads, all
-// identical.
-// Then, reached the way a person does, a chip at a time once the page's fonts are in: there the whole chip is inside.
-// These moves run with view transitions switched off (document.startViewTransition removed, as in a browser without
-// them). NOT asserted: a move WITH a view transition. Today's page scrolls in requestAnimationFrame(showChip)
-// (public/js/views/settings.js:1918), which can run before the transition has put the new view on the page; the
-// detached row has no width, nothing scrolls, and the chip stays off screen (about 3 moves in 10 on this machine).
+// the chip shows. NOT asserted: the whole chip inside the row. The page centres the chip once, as soon as the row is on
+// the page with a width, which can be before the fonts have widened the chips; on Orbit it then stops short (the
+// Settings page before the move: scrollLeft 668 of 747, the chip's right edge 46 px past the row's, on 12 fresh loads):
+// the font race, the reason compare.mjs masks the row.
+// Then, reached the way a person does, a chip at a time once the page's fonts are in, with view transitions as the
+// browser has them: there the whole chip is inside. useChipInView (public/js/views/settings.js) waits a frame at a
+// time until the row is on the page and has a width, so a transition that puts the new view on the page a frame or
+// more later no longer leaves the chip off screen, as the page before the move did about 3 moves in 10.
 if (LEGS.includes('phone')) {
   await leg('phone', 'orbit', { width: 390, height: 844, phone: true }, async (s, ok) => {
     const { page } = s;
@@ -1483,8 +1566,9 @@ if (LEGS.includes('phone')) {
       const c = cur.getBoundingClientRect();
       return { chip: cur.textContent.trim(), inside: c.left >= n.left - 1 && c.right <= n.right + 1, box: [Math.round(c.left), Math.round(c.right)], row: [Math.round(n.left), Math.round(n.right)], scrolled: Math.round(nav.scrollLeft), overflow: nav.scrollWidth > nav.clientWidth };
     });
-    await page.evaluate(() => { document.startViewTransition = undefined; }); // moves without view transitions (see above)
-    for (const tab of ['users', 'server']) {
+    const transitions = await page.evaluate(() => typeof document.startViewTransition === 'function');
+    ok('the browser has view transitions (the moves below go through them)', transitions, String(transitions));
+    for (const tab of ['users', 'server', 'users', 'server', 'users', 'server', 'users', 'server', 'users', 'server']) {
       await hashTo(page, `#/settings/${tab}`);
       await until(page, () => {
         const nav = document.querySelector('main nav[aria-label="Settings sections"]');

@@ -57,6 +57,9 @@ export async function load(params) {
     if (isModuleMismatch(err)) throw err; // two versions of Atomix's files: the router's recovery reloads them
     const what = whatOf(tab.id);
     if (!what) throw err; // a tab with nothing of its own to load: "Something went wrong", as before
+    // Reloading or closing the page cancels the requests still loading: wait a moment, as the router does, so a page
+    // that is going away never shows "Can't reach the Atomix server".
+    if (isNetworkFailure(err)) await new Promise((resolve) => setTimeout(resolve, 400));
     return { tabId: tab.id, problem: problemOf(err, what) };
   }
 }
