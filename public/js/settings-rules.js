@@ -251,11 +251,11 @@ export function profileSummary(p) {
   );
 }
 
-/** A library card's caption. `gone` is the set of library ids a connected server no longer has (or true/false for this one). */
+/** A library card's caption. `gone` is the set of library ids a connected server no longer has. */
 export function libraryCaption(lib, gone, ago) {
   const noun = LIBRARY_NOUN[lib.type] || 'items';
   if (!lib.serverId) return `${lib.count} ${noun} · last scanned ${ago(lib.lastScan)}`;
-  const isGone = gone === true || (typeof gone?.has === 'function' && gone.has(lib.id));
+  const isGone = typeof gone?.has === 'function' && gone.has(lib.id);
   return isGone ? `No longer on ${lib.serverName} · ${lib.count} ${noun} kept` : `On ${lib.serverName} · ${lib.count} ${noun} · synced ${ago(lib.lastScan)}`;
 }
 

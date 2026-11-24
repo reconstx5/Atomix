@@ -1,6 +1,6 @@
 // The form pieces (public/js/ui/forms.js) draw what their older helpers draw: each is rendered next to its helper
-// (components.js's field, toggle, pillChoice, rowActions, avatar; settings.js's select and section, written out here
-// as they are) on a loaded Settings page, and the markup compared with the random ids (f-…, t-…, c-…) renumbered.
+// (components.js's field, toggle, pillChoice, rowActions, avatar; the old Settings page's select and section, written
+// out here as they were) on a loaded Settings page, and the markup compared with the random ids (f-…, t-…, c-…) renumbered.
 // outerHTML doesn't show properties, so checked, the select's value and the chosen option are compared too. Then
 // behaviour: the pills' arrows, the switch's onChange, and a redraw that leaves what the person typed or flipped alone.
 //   $env:BASE='http://localhost:8800'; node devtools/forms-blocks.mjs      (exit 1 on any difference)
@@ -19,7 +19,7 @@ const results = await page.evaluate(async () => {
   await (await import('/js/splash.js')).splashDone();
   const out = [];
   const tick =() => new Promise((r) => setTimeout(r, 30));
-  // settings.js's select() and section(), as they are (not exported).
+  // The select() and section() of the Settings page before the move, as they were (they were not exported).
   const select = (options, value, attrs = {}) => h('select', attrs, options.map(([v, label]) => h('option', { value: v, selected: String(value) === String(v) }, label)));
   const section = (title, ...children) => h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, children);
 
@@ -328,6 +328,30 @@ const results = await page.evaluate(async () => {
       parent: '720 false,false,true,false false',
       picked: '480 false,false,false,true false',
     });
+  }
+
+  // ---- useSeeded: filled once, as a property; typing survives a redraw, and so does a new seed ----
+  {
+    const a = box();
+    const Seeded = ({ value, n }) => {
+      const ref = forms.useSeeded(value);
+      return html`<input type="text" data-n=${n} ref=${ref} />`;
+    };
+    render(html`<${Seeded} value="Mia" n=${1} />`, a);
+    await tick();
+    const input = a.querySelector('input');
+    const first = `${input.value} ${input.hasAttribute('value')}`;
+    input.value = 'Mia typed';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    render(html`<${Seeded} value="Mia" n=${2} />`, a);
+    await tick();
+    const same = `${input.value} ${a.querySelector('input') === input}`;
+    render(html`<${Seeded} value="Rowan" n=${3} />`, a);
+    await tick();
+    const seeded = `${input.value} ${input.hasAttribute('value')}`;
+    ok('useSeeded fills the field once, with no value attribute; a redraw, even with a new seed, leaves the typing', first === 'Mia false' && same === 'Mia typed true' && seeded === 'Mia typed false', `${first} | ${same} | ${seeded}`);
+    render(null, a);
+    a.remove();
   }
 
   // ---- useRovingRadios ----

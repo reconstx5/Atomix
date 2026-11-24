@@ -7,7 +7,7 @@ import { state, applyTheme, canAdmin, renderNav } from '../app.js';
 import { KIDS_LEVELS, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
 
 /** Checkboxes for picking libraries; returns { el, value() } where value() is null for "all". */
-export function libraryPicker(libraries, selected, { allLabel = 'All libraries' } = {}) {
+function libraryPicker(libraries, selected, { allLabel = 'All libraries' } = {}) {
   const all = h('input', { type: 'checkbox', checked: selected == null });
   const boxes = (libraries || []).map((l) => ({ id: l.id, box: h('input', { type: 'checkbox', checked: selected == null || selected.includes(l.id), disabled: selected == null }) }));
   all.addEventListener('change', () => {
@@ -26,7 +26,7 @@ export function libraryPicker(libraries, selected, { allLabel = 'All libraries' 
   return { el, value: () => (all.checked ? null : boxes.filter((b) => b.box.checked).map((b) => b.id)) };
 }
 
-export const select = (options, value, attrs = {}) =>
+const select = (options, value, attrs = {}) =>
   h('select', attrs, options.map(([v, label]) => h('option', { value: v, selected: String(value) === String(v) }, label)));
 
 export async function profileDialog(existing) {
@@ -103,7 +103,7 @@ export async function profileDialog(existing) {
  * A Kids profile's Live TV: a box per group per source; none ticked means no Live TV for them. Null when no live
  * source has channels.
  */
-export async function liveGroupsField(existing) {
+async function liveGroupsField(existing) {
   const status = await api.get('/api/live/status').catch(() => null);
   const sources = (status?.sources || []).filter((s) => s.channels > 0 && s.groups?.length);
   if (!sources.length) return null;
@@ -137,7 +137,7 @@ export async function liveGroupsField(existing) {
 }
 
 // ---------------- Folder picker ----------------
-export async function pickFolder(startPath = '') {
+async function pickFolder(startPath = '') {
   let current = startPath;
   let chosen = null;
   const list = h('ul', { class: 'folder-list', role: 'list' });

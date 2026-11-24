@@ -1,5 +1,5 @@
 // Form pieces (Settings on Preact): the Preact versions of components.js's field(), toggle(), pillChoice(),
-// rowActions(), avatar() and rovingRadios(), and settings.js's select() and section(). Each draws the same elements,
+// rowActions(), avatar() and rovingRadios(), and the select() and section() of the Settings page before the move. Each draws the same elements,
 // classes, attributes and text as its helper for the same inputs (checked in devtools/forms-blocks.mjs), so a screen
 // rebuilt on them looks exactly as before. value, checked and selected are set as properties, never as attributes,
 // and nothing here puts back what the person typed, flipped or picked when the parent redraws with the same props.
@@ -11,6 +11,18 @@ import { Button, MoreButton } from './basics.js';
 export function useId(prefix) {
   const [id] = useState(() => `${prefix}-${Math.random().toString(36).slice(2, 9)}`);
   return id;
+}
+
+/**
+ * A ref for an input that keeps what is typed: `value` goes in once, when it is first drawn (as a property, never an
+ * attribute). A redraw, even with another `value`, never writes to the field again.
+ */
+export function useSeeded(value) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    if (ref.current) ref.current.value = value;
+  }, []);
+  return ref;
 }
 
 /**
@@ -131,7 +143,7 @@ const optionValue = (v) => (el) => {
 };
 
 /**
- * settings.js's select(options, value, attrs): `options` [[value, text], …]; the option whose value matches (as
+ * The old Settings page's select(options, value, attrs): `options` [[value, text], …]; the option whose value matches (as
  * text) is chosen through the `selected` property. `onChange(value)` with the chosen value (a string). A redraw with
  * the same `value` keeps the person's choice; a new `value` chooses that option, and so does a new `rev` (the
  * screen's reload counter: the data was read again) even when `value` is unchanged. Same element and focus.
@@ -159,7 +171,7 @@ export function Select({ options, value, onChange, rev, ...attrs }) {
   );
 }
 
-/** settings.js's section(title, ...children): `section.panel` (and `class`), with an `h2` when titled. */
+/** The old Settings page's section(title, ...children): `section.panel` (and `class`), with an `h2` when titled. */
 export function Panel({ title, class: extra, children, ...attrs }) {
   return html`<section class=${extra ? `panel ${extra}` : 'panel'} ...${attrs}>${title ? html`<h2>${title}</h2>` : null}${children}</section>`;
 }

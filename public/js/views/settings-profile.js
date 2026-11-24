@@ -4,7 +4,7 @@
 // Every choice saves as it is made, through updatePrefs, with the same keys, values and toasts as before.
 import { html, useState, useRef, useMemo, useLayoutEffect, useAppState } from '../ui.js';
 import { Button, Icon } from '../ui/basics.js';
-import { Field, Toggle, PillChoice, Select, Panel, Avatar, useRovingRadios, useId } from '../ui/forms.js';
+import { Field, Toggle, PillChoice, Select, Panel, Avatar, useRovingRadios, useId, useSeeded } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
 import { orderLibraries, movePinned, oledMode } from '../appearance-rules.js';
@@ -25,15 +25,6 @@ export async function loadTab() {
 // save() has already said what went wrong (a toast); nothing more is done with the failure.
 const quietly = (p) => p.catch(() => {});
 const savePrefs = (prefs, message) => quietly(save(() => updatePrefs(prefs), message));
-
-/** A ref for an input that keeps what is typed: `value` goes in once, when it is first drawn (a property, no attribute). */
-function useSeeded(value) {
-  const ref = useRef(null);
-  useLayoutEffect(() => {
-    if (ref.current) ref.current.value = value;
-  }, []);
-  return ref;
-}
 
 export function Tab() {
   // While signing out the user and profile go before the sign-in page replaces this one: the tab stays as drawn.

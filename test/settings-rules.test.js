@@ -183,10 +183,7 @@ test('a library\'s caption', () => {
   const remote = { id: 9, serverId: 2, serverName: 'Attic Jelly', type: 'music', count: 40, lastScan: 7 };
   assert.equal(libraryCaption(remote, new Set(), ago), 'On Attic Jelly · 40 albums · synced ago(7)');
   assert.equal(libraryCaption(remote, new Set([9]), ago), 'No longer on Attic Jelly · 40 albums kept');
-  assert.equal(libraryCaption(remote, new Set([8]), ago), 'On Attic Jelly · 40 albums · synced ago(7)');
-  assert.equal(libraryCaption(remote, true, ago), 'No longer on Attic Jelly · 40 albums kept'); // a plain yes works too
-  assert.equal(libraryCaption(local, true, ago), '12 movies · last scanned ago(111)'); // a local library is never "gone"
-});
+  assert.equal(libraryCaption(remote, new Set([8]), ago), 'On Attic Jelly · 40 albums · synced ago(7)');});
 test('a connected server\'s state', () => {
   assert.deepEqual(serverState({ status: 'unauthorized', name: 'A' }, ago), { text: 'Sign in again', bad: true });
   assert.deepEqual(serverState({ status: 'unreachable', name: 'Attic Jelly' }, ago), { text: "Can't reach Attic Jelly", bad: true });

@@ -1,23 +1,14 @@
 // Settings → Live TV: the Recording card (where recordings go, how early they start and how late they end). The fields
 // are filled once when the tab is drawn and are the person's from then on: no redraw writes to them. A refused save
 // says why under the fields and focuses the field it is about.
-import { html, useState, useRef, useLayoutEffect } from '../ui.js';
-import { Field, Panel } from '../ui/forms.js';
+import { html, useState } from '../ui.js';
+import { Field, Panel, useSeeded } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
 import { asObject, liveFormProblem, liveErrorField, livePayload } from '../settings-rules.js';
 
 export async function loadTab() {
   return asObject(await api.get('/api/admin/settings'));
-}
-
-/** A ref for an input that keeps what is typed: `value` goes in once, when it is first drawn (a property, no attribute). */
-function useSeeded(value) {
-  const ref = useRef(null);
-  useLayoutEffect(() => {
-    if (ref.current) ref.current.value = value;
-  }, []);
-  return ref;
 }
 
 export function Tab({ data: s }) {
