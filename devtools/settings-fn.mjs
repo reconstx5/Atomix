@@ -1089,6 +1089,72 @@ for (const theme of desktop('dashboard')) {
       ok(`(new) a refresh answered ${kind} on ${path} keeps what is shown, no console error`, asked && kept && !fresh.length, `refreshed ${asked}, kept ${kept}, errors: ${fresh.slice(0, 2).join(' | ') || 'none'}`);
       await off();
     }
+    // A slow link: each refresh answer takes 6 s, so the next read is asked before it lands; the page still updates.
+    const real = await page.evaluate(() => fetch('/api/admin/dashboard').then((r) => r.json()));
+    const withMovies = (n) => ({ ...real, counts: { ...real.counts, movies: n } });
+    const movies = () => page.evaluate(() => [...document.querySelectorAll('main .stat')].find((e) => e.querySelector('.stat-label')?.textContent === 'Movies')?.querySelector('.stat-value')?.textContent);
+    {
+      let pending = 0;
+      const off = await override(page, '/api/admin/dashboard', async (route) => {
+        pending++;
+        await sleep(6000);
+        await json(route, withMovies(413)).catch(() => {});
+        pending--;
+      });
+      let shown = null;
+      for (let i = 0; i < 4 && shown !== '413'; i++) {
+        await page.clock.fastForward(5000);
+        await sleep(2500);
+        shown = await movies();
+      }
+      ok('answers that each take 6 s (the next asked before each lands): the page still updates (Movies 413)', shown === '413', `Movies ${shown}`);
+      await off();
+      for (let t = 0; pending && t < 100; t++) await sleep(100);
+    }
+    {
+      // … and an older answer never replaces a newer one: the first read (414) held 3 s, the next (415) at once.
+      let n = 0;
+      const off = await override(page, '/api/admin/dashboard', async (route) => {
+        if (++n === 1) {
+          await sleep(3000);
+          return json(route, withMovies(414)).catch(() => {});
+        }
+        return json(route, withMovies(415));
+      });
+      await page.clock.fastForward(5000);
+      await sleep(300);
+      await page.clock.fastForward(5000);
+      await sleep(3500);
+      const shown = await movies();
+      ok('… and an answer older than the one shown is dropped (Movies 415, not 414)', shown === '415', `Movies ${shown}`);
+      await off();
+      await tick();
+    }
+    // A failed read after Stop this stream, Re-check ffmpeg, Try again, or 800 ms after Scan all libraries: dropped
+    // quietly, as the 5-second read is (what is shown stays, nothing in the console).
+    {
+      const e0 = s.errors.length;
+      const off = await override(page, '/api/admin/dashboard', (route) => json(route, { error: 'The database is busy.' }, 500));
+      const reads = () => s.requests.filter((r) => r.path === '/api/admin/dashboard').length;
+      const r0 = reads();
+      const was = await movies();
+      await page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Who' }) }).getByRole('button', { name: 'Stop this stream' }).first().click();
+      await sleep(400);
+      await page.getByRole('button', { name: 'Re-check ffmpeg', exact: true }).click();
+      await sleep(400);
+      await panel(page, 'Background tasks').getByRole('button', { name: 'Try again', exact: true }).click();
+      await sleep(400);
+      await page.getByRole('button', { name: 'Scan all libraries', exact: true }).click();
+      await sleep(300);
+      await page.clock.fastForward(800);
+      await sleep(500);
+      forgiveNoise(s, e0);
+      const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
+      const kept = Boolean(was) && (await movies()) === was;
+      ok('(new) a failed read after Stop this stream, Re-check ffmpeg, Try again and Scan all libraries: what is shown stays, nothing in the console', reads() - r0 >= 4 && kept && !errs.length, `${reads() - r0} reads, kept ${kept}, errors: ${errs.slice(0, 3).join(' | ') || 'none'}`);
+      await off();
+      await tick();
+    }
     // Leaving the tab stops the refresh.
     await hashTo(page, '#/settings/profile');
     const count = () => s.requests.filter((r) => r.path === '/api/admin/dashboard').length;

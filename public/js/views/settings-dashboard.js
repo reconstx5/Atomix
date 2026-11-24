@@ -1,6 +1,6 @@
 // Settings → Dashboard (admins): the counts, Now playing, tuners, downloads, next recordings, Library scan, Background
 // tasks, Connected servers and Server, read again every 5 seconds and redrawn in place (focus stays on the control
-// it was on; a failed read keeps what is shown, silently). The Comics card and the household stats are their own
+// it was on; a failed read keeps what is shown, silently, as does a read after an action). The Comics card and the household stats are their own
 // cards: each loads once, so the refresh never wipes a Comics path being typed.
 import { html, useState, useRef, useCallback, useEffect, useLayoutEffect } from '../ui.js';
 import { Button, EmptyState, Icon } from '../ui/basics.js';
@@ -10,7 +10,6 @@ import { timeAgo, formatClock } from '../dom.js';
 import { toast, confirmDialog, TOASTS } from '../components.js';
 import { asDashboard, scanLine, backgroundNow, backgroundWaiting, failedJobName, serverState } from '../settings-rules.js';
 import { HouseholdStats } from './settings-stats.js';
-import { useLatest } from './settings-save.js';
 
 export async function loadTab() {
   const [d, tasks, live] = await Promise.all([api.get('/api/admin/dashboard'), api.get('/api/admin/tasks'), api.get('/api/live/status').catch(() => null)]);
@@ -23,22 +22,32 @@ export function Tab({ data: first }) {
   const [data, setData] = useState(() => first);
   const alive = useRef(true);
   const later = useRef(0); // the read 800 ms after "Scan all libraries"
-  const ask = useLatest();
+  const asked = useRef(0); // reads asked for, counted
+  const drawn = useRef(0); // the read whose answer is shown
   useLayoutEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  // Read again and redraw in place; an answer after leaving, or older than a later read's, is dropped.
+  // Read again and redraw in place. Each answer is shown as it comes, unless the tab has gone or a later read's answer
+  // is already shown (on a slow link answers can take longer than the 5 seconds between reads). A failed read keeps
+  // what is shown, silently, whichever read it is (the 5-second one, or after Stop, Re-check, Try again or a scan).
   const refresh = useCallback(async () => {
     if (!alive.current) return; // the tab has gone (a scan's delayed read, say): ask nothing
-    const current = ask();
-    const next = await loadTab();
-    if (current()) setData(() => next);
+    const n = ++asked.current;
+    let next;
+    try {
+      next = await loadTab();
+    } catch {
+      return;
+    }
+    if (!alive.current || n < drawn.current) return;
+    drawn.current = n;
+    setData(() => next);
   }, []);
   useLayoutEffect(() => {
-    const timer = setInterval(() => refresh().catch(() => {}), REFRESH_MS);
+    const timer = setInterval(refresh, REFRESH_MS);
     return () => {
       clearInterval(timer);
       clearTimeout(later.current);
