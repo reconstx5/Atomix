@@ -1189,6 +1189,9 @@ const SHAPES = [
   // Activity: a first page without its list of rows.
   ['activity', '/api/admin/activity', '{}', (route) => json(route, {}), didntGet('the activity')],
   ['activity', '/api/admin/activity', '{ entries: [null] }', (route) => json(route, { entries: [null], more: false }), didntGet('the activity')],
+  // Household and Users: a list whose rows are not rows.
+  ['profiles', '/api/profiles', '[null]', (route) => json(route, [null]), didntGet('the profiles')],
+  ['users', '/api/users', '[null]', (route) => json(route, [null]), didntGet('the people')],
   // Server: the dashboard (for the encoders) and the web apps are awaited like the settings, so they fail the same way;
   // then answers that lack what the tab draws.
   ...['/api/admin/dashboard', '/api/admin/web-apps'].flatMap((path) => Object.entries(ANSWERS).map(([kind, [answer, sentence]]) => ['server', path, `${kind} on ${path}`, answer, sentence('the server settings')])),
@@ -1220,6 +1223,42 @@ for (const theme of desktop('fail')) {
         await off();
       } catch (e) {
         ok(name, false, `did not run: ${String(e.message || e).split('\n')[0]}`);
+      }
+    }
+    // The cards that load themselves, answered null or {}: the page stays, the card keeps what it shows and says nothing
+    // new (no JavaScript error's words), the other cards draw, and still do after a redraw (a pref saved on Profile, the
+    // 5-second refresh on the Dashboard); nothing in the console.
+    const OTHERS = {
+      profile: [['Stats', 'hours watched'], ['Apps', 'Symfonium on my phone'], ['Scrobbling', 'ListenBrainz']],
+      dashboard: [['Library scan', 'Scan all libraries'], ['Now playing', 'The Long Road']],
+    };
+    const JS_WORDS = /TypeError|is not a function|Cannot read|is not an object|is not iterable|undefined/;
+    for (const [path, tab, card] of [['/api/me/stats', 'profile', 'Stats'], ['/api/me/app-passwords', 'profile', 'Apps'], ['/api/me/scrobblers', 'profile', 'Scrobbling'], ['/api/admin/stats', 'dashboard', 'Household']]) {
+      for (const [kind, body] of [['null', null], ['{}', {}]]) {
+        const name = `(new) ${path} answered ${kind}: the ${tab} page stays, the ${card} card shows no error's words, the other cards draw (and again after a redraw), no console error`;
+        try {
+          await load(page, tab === 'profile' ? '#/settings/users' : '#/settings/profile');
+          s.errors.length = 0;
+          const off = await override(page, path, (route) => json(route, body));
+          await hashTo(page, `#/settings/${tab}`);
+          const drawn = async () => {
+            const text = await mainText(page);
+            const gone = OTHERS[tab].filter(([c, t]) => c !== card && !text.includes(t)).map(([c]) => c);
+            return { page: (await tabBar(page).count()) === 1 && !text.includes('Something went wrong'), gone, words: (text.match(JS_WORDS) || [])[0] || null };
+          };
+          const first = await drawn();
+          const quality = page.getByLabel('Default quality', { exact: true });
+          if (tab === 'profile') await patchOf(page, async () => quality.selectOption((await quality.inputValue()) === '720' ? '480' : '720'));
+          else await sleep(5600);
+          await sleep(300);
+          const again = await drawn();
+          const errs = s.errors.map((e) => e.split('\n')[0]);
+          ok(name, first.page && !first.gone.length && !first.words && again.page && !again.gone.length && !again.words && !errs.length,
+            `first ${JSON.stringify(first)}, after a redraw ${JSON.stringify(again)}, errors: ${errs.slice(0, 2).join(' | ') || 'none'}`);
+          await off();
+        } catch (e) {
+          ok(name, false, `did not run: ${String(e.message || e).split('\n')[0]}`);
+        }
       }
     }
   });

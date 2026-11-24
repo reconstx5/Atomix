@@ -6,12 +6,12 @@ import { Button } from '../ui/basics.js';
 import { RowActions, Avatar } from '../ui/forms.js';
 import { api } from '../api.js';
 import { confirmDialog } from '../components.js';
-import { asList, profileSummary, focusAfterRemove } from '../settings-rules.js';
+import { asRows, profileSummary, focusAfterRemove } from '../settings-rules.js';
 import { profileDialog } from './settings-dialogs.js';
 import { focusRowAction } from './settings-save.js';
 
 export async function loadTab() {
-  return asList(await api.get('/api/profiles'));
+  return asRows(await api.get('/api/profiles'));
 }
 
 export function Tab({ data: profiles, reload }) {

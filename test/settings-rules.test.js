@@ -6,7 +6,7 @@ import {
   loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
   scanLine, asDashboard, asLibraries, asCollections, asPlugins, sourceStatus, asActivityPage, profileChoices, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
-  serverValues, serverEncoders, asWebApps, castAnswer, RATING_COUNTRIES, HW_ACCEL, PRESETS, SOFTWARE_HEIGHTS, PICKER_IDLE, QUALITIES, DOWNLOAD_QUALITIES,
+  serverValues, serverEncoders, asWebApps, castAnswer, asRows, statsAnswer, householdStatsAnswer, appPasswordsAnswer, scrobblersAnswer, RATING_COUNTRIES, HW_ACCEL, PRESETS, SOFTWARE_HEIGHTS, PICKER_IDLE, QUALITIES, DOWNLOAD_QUALITIES,
 } from '../public/js/settings-rules.js';
 
 // The tabs pass timeAgo; here a stand-in that shows what it was given.
@@ -66,6 +66,34 @@ test('a good list or object comes back as it is', () => {
   assert.equal(asList(list), list);
   assert.equal(asObject(obj), obj);
   assert.ok(new LoadProblem() instanceof Error);
+});
+test('a list of rows: every row an object, else a load problem (Household, Users)', () => {
+  const rows = [{ id: 1 }, { id: 2 }];
+  assert.equal(asRows(rows), rows);
+  assert.deepEqual(asRows([]), []);
+  for (const bad of [null, undefined, {}, 'x', [null], [{ id: 1 }, null], ['Kids'], [[]]]) assert.throws(() => asRows(bad), LoadProblem, JSON.stringify(bad));
+});
+test('the cards that load themselves: an answer they can draw comes back as it is, anything else is null', () => {
+  // Profile → Stats (the fixtures' shape, cut down).
+  const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
+  const stats = { range: 'week', watchedHours: 1, listenedHours: 0, topFilms: [{ id: 1, title: 'A', plays: 2 }], topShows: [], topArtists: [], topSongs: [], grid };
+  assert.equal(statsAnswer(stats), stats);
+  for (const bad of [null, [], 'x', {}, { ...stats, grid: null }, { ...stats, grid: [null] }, { ...stats, topFilms: null }, { ...stats, topSongs: [null] }, { ...stats, topShows: {} }]) assert.equal(statsAnswer(bad), null, JSON.stringify(bad));
+  // Dashboard → Household.
+  const rows = [{ profileId: 1, name: 'Dallas', kids: false, week: 1, month: 2, year: 3 }];
+  assert.equal(householdStatsAnswer(rows), rows);
+  assert.deepEqual(householdStatsAnswer([]), []);
+  for (const bad of [null, {}, 'x', [null], ['Dallas']]) assert.equal(householdStatsAnswer(bad), null, JSON.stringify(bad));
+  // Profile → Apps.
+  const apps = [{ id: 9701, name: 'Symfonium on my phone', lastUsedAt: null }];
+  assert.equal(appPasswordsAnswer(apps), apps);
+  assert.deepEqual(appPasswordsAnswer([]), []);
+  for (const bad of [null, {}, 'x', [null], [7]]) assert.equal(appPasswordsAnswer(bad), null, JSON.stringify(bad));
+  // Profile → Scrobbling: both services, each a row.
+  const services = [{ service: 'listenbrainz', connected: false }, { service: 'lastfm', connected: false }];
+  const st = { services, lastfmReady: false };
+  assert.equal(scrobblersAnswer(st), st);
+  for (const bad of [null, [], {}, { services: null }, { services: [] }, { services: [null, ...services] }, { services: [services[0]] }, { services: [services[1]] }]) assert.equal(scrobblersAnswer(bad), null, JSON.stringify(bad));
 });
 test('load problems are sentences', () => {
   assert.equal(loadProblem(new LoadProblem(), 'your libraries'), "Atomix didn't get your libraries from the server. Try again in a moment.");

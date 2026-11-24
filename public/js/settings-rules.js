@@ -64,8 +64,37 @@ export function asObject(value) {
   return value;
 }
 
+/** A list whose every row is a plain object (Household's profiles, Users' people); anything else is a LoadProblem. */
+export function asRows(value) {
+  asList(value).forEach(asObject);
+  return value;
+}
+
 /** A list (or absent: null, undefined, '', 0, false) of plain objects; anything else is a LoadProblem. */
 const rowsOf = (value) => (value ? asList(value).forEach(asObject) : undefined);
+
+// The cards that load themselves (Profile → Stats, Apps, Scrobbling; Dashboard → Household): the answer if the card
+// can draw every part it reads without a guard, else null (the card keeps what it shows and says nothing new).
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isRows = (v) => Array.isArray(v) && v.every(isObject);
+
+/** This profile's stats: the day × hour grid (a list of lists) and the four top lists (lists of rows); else null. */
+export function statsAnswer(s) {
+  if (!isObject(s) || !Array.isArray(s.grid) || !s.grid.every(Array.isArray)) return null;
+  return ['topFilms', 'topShows', 'topArtists', 'topSongs'].every((k) => isRows(s[k])) ? s : null;
+}
+
+/** Every profile's hours (Dashboard → Household): a list of rows; else null. */
+export const householdStatsAnswer = (rows) => (isRows(rows) ? rows : null);
+
+/** This profile's app passwords: a list of rows; else null. */
+export const appPasswordsAnswer = (rows) => (isRows(rows) ? rows : null);
+
+/** The scrobbling services: an object whose services are rows, ListenBrainz and Last.fm among them; else null. */
+export function scrobblersAnswer(st) {
+  if (!isObject(st) || !isRows(st.services)) return null;
+  return ['listenbrainz', 'lastfm'].every((k) => st.services.some((x) => x.service === k)) ? st : null;
+}
 
 /**
  * The Dashboard's two answers, checked for every part the tab draws without a guard: a wrong shape is a LoadProblem

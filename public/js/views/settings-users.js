@@ -7,12 +7,12 @@ import { RowActions, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { timeAgo } from '../dom.js';
 import { confirmDialog } from '../components.js';
-import { asList, focusAfterRemove, countNoun } from '../settings-rules.js';
+import { asRows, focusAfterRemove, countNoun } from '../settings-rules.js';
 import { userDialog } from './settings-dialogs.js';
 import { focusRowAction } from './settings-save.js';
 
 export async function loadTab() {
-  return asList(await api.get('/api/users'));
+  return asRows(await api.get('/api/users'));
 }
 
 export function Tab({ data: users, reload }) {

@@ -6,6 +6,7 @@ import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { timeAgo } from '../dom.js';
 import { toast, announce } from '../components.js';
+import { appPasswordsAnswer, scrobblersAnswer } from '../settings-rules.js';
 import { useLatest } from './settings-save.js';
 
 const when = (ms) => (ms ? timeAgo(ms) : null);
@@ -59,7 +60,7 @@ export function MusicAppsCard() {
       if (current()) setList({ error: err.message });
       return;
     }
-    if (current()) setList({ rows, focus });
+    if (current() && appPasswordsAnswer(rows)) setList({ rows, focus }); // a list it can't draw: what shows stays
   }
   useEffect(() => {
     load();
@@ -207,7 +208,7 @@ export function ScrobblingCard() {
       if (current()) fail(err);
       return;
     }
-    if (current()) setSt(answer);
+    if (current() && scrobblersAnswer(answer)) setSt(answer); // an answer it can't draw: what shows stays
   }
   useEffect(() => {
     // Back from Last.fm's sign-in page.

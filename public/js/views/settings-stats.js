@@ -3,6 +3,7 @@
 import { html, useState, useRef, useEffect } from '../ui.js';
 import { useRovingRadios } from '../ui/forms.js';
 import { api } from '../api.js';
+import { statsAnswer, householdStatsAnswer } from '../settings-rules.js';
 import { useLatest } from './settings-save.js';
 
 const RANGES = [['week', 'This week'], ['month', 'This month'], ['year', 'This year']];
@@ -12,7 +13,7 @@ const hoursText = (n) => `${n} ${n === 1 ? 'hour' : 'hours'}`;
 
 /**
  * This profile's stats for a range. Each pick asks again; until the answer comes the last one stays, and an answer
- * for an earlier pick (or after the card has gone) is dropped.
+ * for an earlier pick (or after the card has gone) is dropped. An answer the card can't draw changes nothing.
  */
 export function StatsCard() {
   const [range, setRange] = useState('week');
@@ -26,7 +27,7 @@ export function StatsCard() {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
     api
       .get(`/api/me/stats?range=${r}&tz=${new Date().getTimezoneOffset()}&zone=${encodeURIComponent(zone)}`)
-      .then((stats) => current() && setShown({ range: r, stats }))
+      .then((stats) => current() && statsAnswer(stats) && setShown({ range: r, stats }))
       .catch((err) => current() && setShown({ error: err.message }));
   }
   useEffect(() => load('week'), []);
@@ -82,7 +83,10 @@ function Stats({ range, s }) {
   ];
 }
 
-/** Dashboard → Household: every profile's hours this week, month and year, loaded once when the card is drawn. */
+/**
+ * Dashboard → Household: every profile's hours this week, month and year, loaded once when the card is drawn. An
+ * answer that isn't a list of rows leaves "Loading…" as it is.
+ */
 export function HouseholdStats() {
   const [shown, setShown] = useState(null); // { rows } or { error }
   const ask = useLatest();
@@ -90,7 +94,7 @@ export function HouseholdStats() {
     const current = ask();
     api
       .get('/api/admin/stats')
-      .then((rows) => current() && setShown({ rows: rows.map((r) => r) })) // not a list: its error shows, as before
+      .then((rows) => current() && householdStatsAnswer(rows) && setShown({ rows }))
       .catch((err) => current() && setShown({ error: err.message }));
   }, []);
   return html`<section class="panel household">
