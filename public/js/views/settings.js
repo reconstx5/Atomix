@@ -15,6 +15,8 @@ import * as usersTab from './settings-users.js';
 import * as liveTab from './settings-live.js';
 import * as dashboardTab from './settings-dashboard.js';
 import * as librariesTab from './settings-libraries.js';
+import * as pluginsTab from './settings-plugins.js';
+import * as activityTab from './settings-activity.js';
 import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
 
 /**
@@ -27,7 +29,9 @@ export const TAB = {
   dashboard: { loadTab: dashboardTab.loadTab, Tab: dashboardTab.Tab },
   libraries: { loadTab: librariesTab.loadTab, Tab: librariesTab.Tab },
   users: { loadTab: usersTab.loadTab, Tab: usersTab.Tab },
+  plugins: { loadTab: pluginsTab.loadTab, Tab: pluginsTab.Tab },
   live: { loadTab: liveTab.loadTab, Tab: liveTab.Tab },
+  activity: { loadTab: activityTab.loadTab, Tab: activityTab.Tab },
 };
 
 // What a tab's sentence names (WHAT knows Household as "household"). The Profile tab has none: it loads nothing of its

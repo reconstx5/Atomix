@@ -266,6 +266,14 @@ async function override(page, path, fn, method = 'GET') {
   return () => page.unroute(re, handler);
 }
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+// The four ways a request can fail (the `fail` leg; the requests whose failure a tab shrugs off): [answer, sentence].
+const ANSWERS = {
+  null: [(route) => json(route, null), (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`],
+  empty: [(route) => route.fulfill({ status: 200, contentType: 'application/json', body: '' }), (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`],
+  500: [(route) => json(route, { error: 'The database is busy.' }, 500), () => 'The database is busy.'],
+  network: [(route) => route.abort('failed'), () => "Can't reach the Atomix server. Check it's still running, then try again."],
+};
+const didntGet = (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`;
 
 /** Run one leg in its own browser; then no console errors (unless `allow` matches them), and the prefs put back. */
 async function leg(label, theme, opts, fn) {
@@ -680,7 +688,7 @@ for (const theme of desktop('users')) {
 
 // ---------------- plugins ----------------
 for (const theme of desktop('plugins')) {
-  await leg('plugins', theme, {}, async (s, ok) => {
+  await leg('plugins', theme, { allow: NETWORK_NOISE }, async (s, ok) => {
     const { page } = s;
     await load(page, '#/settings/plugins');
     const attic = panel(page, /^Attic TV\b/);
@@ -710,6 +718,65 @@ for (const theme of desktop('plugins')) {
     await sleep(500);
     ok('the switch sends POST /api/admin/plugins/attic-tv/enabled { enabled: false }', sentOf(page, 'POST', /^\/api\/admin\/plugins\/attic-tv\/enabled$/).some((x) => isDeepStrictEqual(x.body, { enabled: false })));
     await settle(page);
+
+    // The settings form as drawn: values are properties (no value/checked/selected attribute), the textarea's text is its child.
+    await load(page, '#/settings/plugins');
+    const markup = await page.evaluate(() => {
+      const area = document.querySelector('main .plugin-form textarea');
+      return {
+        attrs: document.querySelectorAll('main input[value], main textarea[value], main input[checked], main option[selected]').length,
+        area: area ? [area.childNodes.length, area.firstChild?.nodeType, area.firstChild?.data] : null,
+        password: [...document.querySelectorAll('main .plugin-form input')].filter((i) => i.type === 'password').length,
+      };
+    });
+    ok('the plugin forms: no value/checked/selected attribute, the textarea\'s text is its one child, the two secrets are password fields', markup.attrs === 0 && isDeepStrictEqual(markup.area, [1, 3, 'Shop TV\nTraffic Now']) && markup.password === 2, JSON.stringify(markup));
+
+    // Another plugin's switch: the list is read again (and nothing else), and what is being typed in a form stays.
+    const attic2 = panel(page, /^Attic TV\b/);
+    await attic2.getByText('Settings', { exact: true }).click();
+    const playlist = attic2.getByLabel('Playlist address', { exact: true });
+    const skip = attic2.getByLabel('Channels to leave out (one per line)', { exact: true });
+    await playlist.fill('E:\\Typed\\while.m3u');
+    await skip.fill('Typed TV');
+    const reads = s.requests.length;
+    await press(panel(page, /^Night Sky Subtitles\b/).getByRole('switch'), 'Space');
+    await sleep(600);
+    await settle(page);
+    const after = s.requests.slice(reads).filter((r) => r.method === 'GET');
+    ok('another plugin\'s switch reads the plugins again', after.some((r) => r.path === '/api/admin/plugins'), JSON.stringify(after.map((r) => r.path)));
+    ok('… and not the libraries (the Live TV tab waits for the next refreshLibraries, as before)', !after.some((r) => r.path.startsWith('/api/libraries')), JSON.stringify(after.map((r) => r.path)));
+    const typed = [await playlist.inputValue(), await skip.inputValue()];
+    ok('(new) what is being typed in a plugin\'s settings survives another plugin\'s switch', isDeepStrictEqual(typed, ['E:\\Typed\\while.m3u', 'Typed TV']), JSON.stringify(typed));
+
+    // A switch whose save fails: the person is told, and the switch shows the server's value again.
+    const offFail = await override(page, '/api/admin/plugins/night-sky/enabled', (route) => json(route, { error: 'The database is busy.' }, 500), 'POST');
+    const sky = panel(page, /^Night Sky Subtitles\b/).getByRole('switch');
+    const n2 = await toastCount(page);
+    await press(sky, 'Space');
+    ok('a switch whose save fails says what went wrong ("The database is busy.")', await toastSince(page, n2, 'The database is busy.'));
+    await sleep(500);
+    await settle(page);
+    ok('(new) … and goes back to the server\'s value (Off)', (await sky.isChecked()) === false, `checked ${await sky.isChecked()}`);
+    await offFail();
+
+    // /api/live/status failing, or not what it should be: the plugins still draw (without the live source's block).
+    const liveCases = [
+      ...Object.entries(ANSWERS).map(([kind, [answer]]) => [kind, answer, 0]),
+      ['{ sources: "x" }', (route) => json(route, { sources: 'x' }), 0],
+      ['rows that are not rows, lists that are not lists', (route) => json(route, { sources: [null, { id: 'attic-tv/playlist', lastRefresh: FIXED_NOW - 3600000, unmatched: 'A', unmatchedRadio: { count: 2, names: 'B' } }] }), 1],
+    ];
+    for (const [kind, answer, blocks] of liveCases) {
+      const off = await override(page, '/api/live/status', answer);
+      const e0 = s.errors.length;
+      await load(page, '#/settings/plugins');
+      const drawn = await panel(page, /^Attic TV\b/).isVisible().catch(() => false);
+      const problem = (await mainText(page)).includes("Couldn't load this page");
+      const live = await page.locator('main .plugin-live').count();
+      const errs = s.errors.slice(e0).filter((e) => !NETWORK_NOISE.test(e)).map((e) => e.split('\n')[0]);
+      const name = `/api/live/status answered ${kind}: the plugins draw, ${blocks} live source block${blocks === 1 ? '' : 's'}, no console error`;
+      ok(kind.startsWith('{') || kind.startsWith('rows') ? `(new) ${name}` : name, drawn && !problem && live === blocks && !errs.length, `drawn ${drawn}, problem ${problem}, blocks ${live}, errors: ${errs.slice(0, 2).join(' | ') || 'none'}`);
+      await off();
+    }
   });
 }
 
@@ -856,7 +923,7 @@ for (const theme of desktop('dashboard')) {
 
 // ---------------- activity ----------------
 for (const theme of desktop('activity')) {
-  await leg('activity', theme, {}, async (s, ok) => {
+  await leg('activity', theme, { allow: NETWORK_NOISE }, async (s, ok) => {
     const { page } = s;
     await load(page, '#/settings/activity');
     const rows = () => page.getByRole('table').getByRole('row').count().then((n) => n - 1);
@@ -882,6 +949,81 @@ for (const theme of desktop('activity')) {
     p = await asked(() => page.getByRole('button', { name: 'Load more', exact: true }).click(), /[?&]before=1951(&|$)/);
     ok('Load more asks for the entries before the last one shown (before=1951)', !p.startsWith('no match'), p);
     ok('… and adds them below: 62 entries', (await rows()) === 62, String(await rows()));
+
+    const show = () => page.getByLabel('Show', { exact: true });
+    // A filter whose answer fails: what went wrong, as a toast, and the rows shown stay.
+    await load(page, '#/settings/activity');
+    let off = await override(page, '/api/admin/activity', (route) => json(route, { error: 'The database is busy.' }, 500));
+    let n = await toastCount(page);
+    await show().selectOption({ label: 'Scans' });
+    ok('a filter whose answer fails toasts what went wrong ("The database is busy.")', await toastSince(page, n, 'The database is busy.'));
+    await settle(page);
+    ok('… and the rows shown stay (50)', (await rows()) === 50, String(await rows()));
+    await off();
+
+    // A next page that isn't one: the sentence, as a toast; the rows shown stay.
+    await load(page, '#/settings/activity');
+    off = await override(page, '/api/admin/activity', (route) => json(route, {}));
+    n = await toastCount(page);
+    const e0 = s.errors.length;
+    await page.getByRole('button', { name: 'Load more', exact: true }).click();
+    ok('(new) a next page that is not one toasts "Atomix didn\'t get the activity from the server. Try again in a moment."', await toastSince(page, n, didntGet('the activity')));
+    await settle(page);
+    const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
+    ok('(new) … the rows shown stay (50), no console error', (await rows()) === 50 && !errs.length, `${await rows()} ${errs.slice(0, 2).join(' | ')}`);
+    await off();
+
+    // An answer for an earlier filter is dropped: Sign-ins asked (and held), then Playing; Sign-ins answers last.
+    await load(page, '#/settings/activity');
+    let release;
+    let held = new Promise((r) => (release = r));
+    off = await override(page, '/api/admin/activity', async (route) => (new URL(route.request().url()).searchParams.get('type') === 'sign-in' ? (await held, route.fallback()) : route.fallback()));
+    await show().selectOption({ label: 'Sign-ins' });
+    await sleep(300);
+    await show().selectOption({ label: 'Playing' });
+    await sleep(500);
+    release();
+    await sleep(500);
+    await settle(page);
+    const played = (await page.getByRole('table').getByRole('row').allInnerTexts()).slice(1);
+    ok('(new) an answer for an earlier filter is dropped: the rows are Playing\'s', played.length > 0 && played.every((t) => /Played /.test(t)), `${played.length} ${played[0] || ''}`);
+    await off();
+
+    // A late answer after leaving changes nothing and says nothing.
+    await load(page, '#/settings/activity');
+    held = new Promise((r) => (release = r));
+    off = await override(page, '/api/admin/activity', async (route) => (await held, route.fallback()));
+    n = await toastCount(page);
+    const e1 = s.errors.length;
+    await show().selectOption({ label: 'Scans' });
+    await sleep(300);
+    await hashTo(page, '#/search');
+    release();
+    await sleep(600);
+    const late = s.errors.slice(e1).map((e) => e.split('\n')[0]);
+    ok('an answer after leaving: no toast, no console error', (await toastCount(page)) === n && !late.length, `${(await toastCount(page)) - n} toasts ${late.join(' | ')}`);
+    await off();
+
+    // The profiles for the filter: /api/admin/profiles, else /api/profiles, else none; never a load problem.
+    const profileOptions = () => page.getByLabel('Profile', { exact: true }).locator('option').allInnerTexts();
+    off = await override(page, '/api/admin/profiles', (route) => json(route, { error: 'The database is busy.' }, 500));
+    let from = s.requests.length;
+    await load(page, '#/settings/activity');
+    let opts = await profileOptions();
+    ok('/api/admin/profiles failing: the household\'s profiles (/api/profiles) fill the filter', s.requests.slice(from).some((r) => r.path === '/api/profiles') && opts.length > 1 && (await rows()) === 50, JSON.stringify(opts));
+    const offBoth = await override(page, '/api/profiles', (route) => route.abort('failed'));
+    await load(page, '#/settings/activity');
+    opts = await profileOptions();
+    ok('both failing: only "Every profile", and the entries show', isDeepStrictEqual(opts, ['Every profile']) && (await rows()) === 50, JSON.stringify(opts));
+    await offBoth();
+    await off();
+    const e2 = s.errors.length;
+    off = await override(page, '/api/admin/profiles', (route) => json(route, null));
+    await load(page, '#/settings/activity');
+    opts = await profileOptions();
+    const bad = s.errors.slice(e2).filter((e) => !NETWORK_NOISE.test(e)).map((e) => e.split('\n')[0]);
+    ok('(new) /api/admin/profiles answered null: only "Every profile", the entries show, no console error', isDeepStrictEqual(opts, ['Every profile']) && (await rows()) === 50 && !bad.length, `${JSON.stringify(opts)} ${bad.slice(0, 2).join(' | ')}`);
+    await off();
   });
 }
 
@@ -896,14 +1038,7 @@ const MAIN = {
   activity: ['/api/admin/activity', 'the activity'],
   server: ['/api/admin/settings', 'the server settings'],
 };
-const ANSWERS = {
-  null: [(route) => json(route, null), (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`],
-  empty: [(route) => route.fulfill({ status: 200, contentType: 'application/json', body: '' }), (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`],
-  500: [(route) => json(route, { error: 'The database is busy.' }, 500), () => 'The database is busy.'],
-  network: [(route) => route.abort('failed'), () => "Can't reach the Atomix server. Check it's still running, then try again."],
-};
 // Answers of the wrong shape on a tab's other requests, or a main answer missing what the tab draws.
-const didntGet = (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`;
 // Each: [tab, path, kind, answer, the sentence].
 const SHAPES = [
   ['dashboard', '/api/admin/tasks', 'tasks null', (route) => json(route, null), didntGet('the dashboard')],
@@ -913,6 +1048,13 @@ const SHAPES = [
   ['libraries', '/api/libraries', '[a folder library without paths]', (route) => json(route, [{ id: 1, name: 'Films', type: 'movies', count: 3 }]), didntGet('your libraries')],
   ['libraries', '/api/servers', '[a server without its address or libraries]', (route) => json(route, [{ id: 9401, name: 'Lake house' }]), didntGet('your libraries')],
   ['libraries', '/api/collections', '[null]', (route) => json(route, [null]), didntGet('your libraries')],
+  // Plugins: rows that lack what each plugin card draws.
+  ['plugins', '/api/admin/plugins', '[null]', (route) => json(route, [null]), didntGet('the plugins')],
+  ['plugins', '/api/admin/plugins', '[a plugin without provides]', (route) => json(route, [{ id: 'odd', name: 'Odd', version: '1.0.0', enabled: true, settings: [], actions: [], config: {} }]), didntGet('the plugins')],
+  ['plugins', '/api/admin/plugins', '[a plugin whose settings are not a list]', (route) => json(route, [{ id: 'odd', name: 'Odd', version: '1.0.0', enabled: true, settings: { key: 'a' }, actions: [], config: {}, provides: { sources: [], live: [], homeRows: [], metadata: [], routes: [] } }]), didntGet('the plugins')],
+  // Activity: a first page without its list of rows.
+  ['activity', '/api/admin/activity', '{}', (route) => json(route, {}), didntGet('the activity')],
+  ['activity', '/api/admin/activity', '{ entries: [null] }', (route) => json(route, { entries: [null], more: false }), didntGet('the activity')],
 ];
 for (const theme of desktop('fail')) {
   await leg('fail', theme, { noErrorCheck: true }, async (s, ok) => {

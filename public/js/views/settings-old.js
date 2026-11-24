@@ -3,149 +3,18 @@
 // and puts their nodes on the page. Temporary: each tab leaves this file as it moves; the file goes in Task 12.
 import { api } from '../api.js';
 import { addDeviceDialog } from '../cast.js';
-import { h, icon, clear, timeAgo } from '../dom.js';
+import { h, icon, clear } from '../dom.js';
 import { button, toast, confirmDialog, field, toggle, emptyState } from '../components.js';
 import { lastfmFields } from './settings-music.js';
 import { httpsCard } from './settings-https.js';
 import { downloadAppsCard } from './settings-arr.js';
 import { householdHomeSection } from './settings-home.js';
-import { activityTab } from './settings-activity.js';
 import { save } from './settings-save.js';
 import { select } from './settings-dialogs.js';
-import { state, applyTheme, refreshLibraries, refreshView } from '../app.js';
+import { state, applyTheme } from '../app.js';
 
 function section(title, ...children) {
   return h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, children);
-}
-
-// ---------------- Plugins ----------------
-function pluginSettingsForm(plugin) {
-  if (!plugin.settings.length) return null;
-  const inputs = {};
-  const fields = plugin.settings.map((s) => {
-    let input;
-    const value = plugin.config[s.key];
-    if (s.type === 'boolean') {
-      input = h('input', { type: 'checkbox', checked: Boolean(value) });
-      inputs[s.key] = () => input.checked;
-      return h('label', { class: 'check' }, input, h('span', {}, s.label));
-    }
-    if (s.type === 'select') input = select((s.options || []).map((o) => (typeof o === 'object' ? [o.value, o.label || o.value] : [o, o])), value);
-    else if (s.type === 'textarea') input = h('textarea', { rows: 5 }, value ?? '');
-    else input = h('input', { type: s.type === 'number' ? 'number' : s.type === 'password' ? 'password' : 'text', value: value ?? '' });
-    inputs[s.key] = () => input.value;
-    return field(s.label, input, s.help);
-  });
-  const form = h('form', { class: 'stack plugin-form' }, fields, button('Save settings', { type: 'submit' }));
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const values = {};
-    for (const [k, get] of Object.entries(inputs)) values[k] = get();
-    await save(() => api.put(`/api/admin/plugins/${plugin.id}/config`, values), `${plugin.name} settings saved`);
-  });
-  return h('details', { class: 'plugin-settings' }, h('summary', {}, 'Settings'), form);
-}
-
-/** A plugin's live source on its card: the last refresh (or why it failed), channels without guide, Refresh now. */
-function liveSourceBlock(source, status) {
-  const st = status?.sources?.find((s) => s.id === source.key) || null;
-  if (!st?.lastRefresh && !st?.error) return null; // not set up yet: its settings below are the next step
-  const line = st?.lastRefresh ? `Last refresh: ${timeAgo(st.lastRefresh)}${st.summary ? ` · ${st.summary}` : ''}` : 'Not refreshed yet';
-  const unmatched = st?.unmatched || [];
-  const radio = { count: st?.unmatchedRadio?.count || 0, names: st?.unmatchedRadio?.names || [] };
-  const refresh = button('Refresh now', {
-    icon: 'refresh',
-    variant: 'secondary',
-    attrs: { class: 'btn btn-secondary plugin-live-refresh' },
-    onClick: async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      try {
-        const r = await api.post(`/api/live/sources/${encodeURIComponent(source.key)}/refresh`, {});
-        if (r.ok) toast(`Refreshed — ${r.channels} ${r.channels === 1 ? 'channel' : 'channels'}`, { type: 'success' });
-        else toast(r.error || "Couldn't refresh", { type: 'error', timeout: 9000 });
-        refreshLibraries?.();
-      } catch (err) {
-        toast(err.message, { type: 'error' });
-      } finally {
-        btn.disabled = false;
-        refreshView();
-      }
-    },
-  });
-  return h(
-    'div',
-    { class: 'plugin-live stack' },
-    h('p', {}, h('strong', {}, `${source.name}: `), line),
-    st?.error ? h('p', { class: 'form-error', role: 'status' }, st.error) : null,
-    st?.warning ? h('p', { class: 'muted' }, st.warning) : null,
-    unmatched.length ? h('details', {}, h('summary', {}, `Channels without guide (${unmatched.length})`), h('p', { class: 'muted small' }, unmatched.slice(0, 20).join(', ') + (unmatched.length > 20 ? ` and ${unmatched.length - 20} more` : ''))) : null,
-    // Radio stations rarely have a guide: folded, after the TV list, so they don't bury it.
-    radio.count ? h('details', {}, h('summary', {}, `Radio without guide (${radio.count})`), h('p', { class: 'muted small' }, radio.names.slice(0, 20).join(', ') + (radio.count > 20 ? ` and ${radio.count - Math.min(20, radio.names.length)} more` : ''))) : null,
-    h('div', { class: 'actions' }, refresh),
-  );
-}
-
-async function pluginsTab(el) {
-  const plugins = await api.get('/api/admin/plugins');
-  const liveStatus = plugins.some((p) => p.provides.live?.length) ? await api.get('/api/live/status').catch(() => null) : null;
-  el.append(
-    h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Plugins live in the ', h('code', {}, 'plugins'), ' folder. Drop a new one in and restart Atomix. See docs/PLUGINS.md to write your own.')),
-  );
-  if (!plugins.length) el.append(section(null, h('p', {}, 'No plugins found.')));
-  for (const p of plugins) {
-    const provides = [
-      ...p.provides.sources.map((s) => `Source: ${s}`),
-      ...(p.provides.subtitles || []).map((s) => `Subtitles: ${s}`),
-      ...p.provides.homeRows.map((s) => `Home row: ${s}`),
-      ...p.provides.metadata.map((s) => `Metadata: ${s}`),
-      ...(p.provides.routes.length ? [`${p.provides.routes.length} API route${p.provides.routes.length === 1 ? '' : 's'}`] : []),
-    ];
-    el.append(
-      h(
-        'section',
-        { class: 'panel plugin-panel' },
-        h(
-          'div',
-          { class: 'plugin-head' },
-          h('div', {}, h('h2', {}, p.name, ' ', h('small', { class: 'muted' }, `v${p.version}`)), h('p', {}, p.description), p.author ? h('p', { class: 'muted small' }, `by ${p.author}`) : null),
-          toggle(p.enabled ? 'On' : 'Off', p.enabled, async (v) => {
-            await save(() => api.post(`/api/admin/plugins/${p.id}/enabled`, { enabled: v }), `${p.name} ${v ? 'enabled' : 'disabled'}`);
-            refreshView();
-          }),
-        ),
-        p.error ? h('p', { class: 'form-error' }, `Failed to load: ${p.error}`) : null,
-        p.enabled && p.status ? h('p', { class: 'muted small plugin-status' }, p.status) : null,
-        provides.length ? h('ul', { class: 'chips', role: 'list' }, provides.map((x) => h('li', { class: 'chip' }, x))) : null,
-        p.enabled && p.actions?.some((a) => a.available)
-          ? h(
-              'div',
-              { class: 'actions plugin-actions' },
-              p.actions.filter((a) => a.available).map((a) =>
-                button(a.label, {
-                  icon: 'sparkle',
-                  variant: 'ghost',
-                  onClick: async (e) => {
-                    const btn = e.currentTarget;
-                    btn.disabled = true;
-                    try {
-                      const r = await api.post(`/api/admin/plugins/${p.id}/actions/${a.id}`, {});
-                      toast(r.message, { type: /failed/i.test(r.message) ? 'error' : 'success', timeout: 7000 });
-                    } catch (err) {
-                      toast(err.message, { type: 'error' });
-                    } finally {
-                      btn.disabled = false;
-                    }
-                  },
-                }),
-              ),
-            )
-          : null,
-        p.enabled ? (p.provides.live || []).map((src) => liveSourceBlock(src, liveStatus)) : null,
-        pluginSettingsForm(p),
-      ),
-    );
-  }
 }
 
 // ---------------- Server ----------------
@@ -418,4 +287,4 @@ async function serverTab(el) {
 }
 
 /** Today's tab functions by tab id: (el) → Promise<cleanup | void>. A tab that moves to Preact leaves this list. */
-export const OLD = { plugins: pluginsTab, activity: activityTab, server: serverTab };
+export const OLD = { server: serverTab };

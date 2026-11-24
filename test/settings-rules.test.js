@@ -5,7 +5,7 @@ import {
   TABS, visibleTabs, pickTab, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
   loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
-  scanLine, asDashboard, asLibraries, asCollections, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
+  scanLine, asDashboard, asLibraries, asCollections, asPlugins, sourceStatus, asActivityPage, profileChoices, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
 } from '../public/js/settings-rules.js';
 
 // The tabs pass timeAgo; here a stand-in that shows what it was given.
@@ -327,6 +327,79 @@ test('a live source on a plugin card', () => {
   assert.equal(long.unmatched.text, `${names.slice(0, 20).join(', ')} and 2 more`);
   assert.equal(long.radio.text, `${names.slice(0, 20).join(', ')} and 5 more`);
   assert.equal(liveSourceText({ lastRefresh: 5, unmatched: names.slice(0, 20) }, ago).unmatched.text, names.slice(0, 20).join(', ')); // exactly 20: no "more"
+});
+test('a live source whose lists are not lists draws without them, not a crash', () => {
+  const out = liveSourceText({ lastRefresh: 5, unmatched: 'A, B', unmatchedRadio: { count: 2, names: 'R1' } }, ago);
+  assert.deepEqual(out, { line: 'Last refresh: ago(5)', unmatched: null, radio: { summary: 'Radio without guide (2)', text: '' } });
+  assert.deepEqual(liveSourceText({ error: 'x', unmatched: { a: 1 }, unmatchedRadio: 'none' }, ago), { line: 'Not refreshed yet', unmatched: null, radio: null });
+});
+test('a live source\'s status, found in /api/live/status (or none)', () => {
+  const st = { id: 'attic-tv/playlist', lastRefresh: 5 };
+  assert.equal(sourceStatus({ enabled: true, sources: [{ id: 'other' }, st] }, 'attic-tv/playlist'), st);
+  assert.equal(sourceStatus({ sources: [null, 5, 'attic-tv/playlist', st] }, 'attic-tv/playlist'), st);
+  assert.equal(sourceStatus({ sources: [{ id: 'other' }] }, 'attic-tv/playlist'), null);
+  for (const status of [null, undefined, '', 'x', [], {}, { sources: null }, { sources: 'attic-tv/playlist' }, { sources: { id: 'attic-tv/playlist' } }]) {
+    assert.equal(sourceStatus(status, 'attic-tv/playlist'), null, JSON.stringify(status));
+  }
+});
+
+// What /api/admin/plugins sends (src/plugins.js describe()): on with settings of every kind, actions and a live
+// source; one with no settings; one that failed to load.
+const goodPlugins = () => [
+  {
+    id: 'attic-tv', name: 'Attic TV', version: '2.1.0', description: 'Live TV', author: 'Sam', homepage: null, enabled: true, loaded: true, error: null, status: 'ok',
+    settings: [
+      { key: 'a', label: 'A', type: 'text', default: '' },
+      { key: 'b', label: 'B', type: 'password' },
+      { key: 'c', label: 'C', type: 'number', default: 1 },
+      { key: 'd', label: 'D', type: 'select', options: [{ value: '1', label: 'One' }, 'two'] },
+      { key: 'e', label: 'E', type: 'textarea' },
+      { key: 'f', label: 'F', type: 'boolean', default: true },
+      { key: 'g', label: 'G' },
+    ],
+    actions: [{ id: 'tidy', label: 'Tidy', available: true }],
+    config: { a: '', b: '••••••••', c: 1, d: '1', e: null, f: true, g: null },
+    provides: { sources: [], live: [{ key: 'attic-tv/playlist', name: 'Attic TV' }], subtitles: [], homeRows: [], metadata: [], routes: ['GET /picks'] },
+  },
+  { id: 'bare', name: 'bare', version: '0.0.0', description: '', author: '', homepage: null, enabled: false, loaded: false, error: null, status: null, settings: [], actions: [], config: {}, provides: { sources: [], live: [], subtitles: [], homeRows: [], metadata: [], routes: [] } },
+  { id: 'broken', name: 'Broken', version: '1.0.0', description: '', author: '', homepage: null, enabled: true, loaded: false, error: 'index.js is missing', status: null, settings: [], actions: [], config: {}, provides: { sources: [], live: [], subtitles: [], homeRows: [], metadata: [], routes: [] } },
+];
+test('the Plugins answer with what the tab draws comes back as it is', () => {
+  const plugins = goodPlugins();
+  assert.equal(asPlugins(plugins), plugins);
+  assert.deepEqual(asPlugins([]), []);
+  const odd = [{ ...goodPlugins()[1], settings: ['loose', { key: 'x', type: 'select', options: 'a,b' }, { key: 'y', type: 'select', options: [null] }] }]; // a manifest's odd settings still draw
+  assert.equal(asPlugins(odd), odd);
+});
+test('a Plugins answer missing what the tab draws is a load problem, not a crash', () => {
+  const one = (change) => [{ ...goodPlugins()[0], ...change }];
+  const provides = (change) => one({ provides: { ...goodPlugins()[0].provides, ...change } });
+  const bad = [
+    null, undefined, '', {}, [null], ['Attic TV'],
+    one({ provides: null }), one({ provides: undefined }), one({ provides: [] }),
+    provides({ live: 'attic-tv/playlist' }), provides({ live: [null] }), provides({ sources: 'Radio' }), provides({ subtitles: {} }),
+    provides({ homeRows: 'x' }), provides({ metadata: 'x' }), provides({ routes: 'x' }),
+    one({ actions: 'tidy' }), one({ actions: [null] }),
+    one({ settings: null }), one({ settings: undefined }), one({ settings: 'a' }), one({ settings: [null] }),
+    one({ config: null }), one({ config: undefined }), one({ config: [] }),
+  ];
+  for (const plugins of bad) assert.throws(() => asPlugins(plugins), LoadProblem, JSON.stringify(plugins)?.slice(0, 120));
+});
+
+// ---- Activity ----
+test('an Activity page with what the tab draws comes back as it is; anything else is a load problem', () => {
+  const page = { entries: [{ id: 2000, at: 5, type: 'play', user: 'sam', profile: null, text: 'Played', ip: '10.0.0.2' }], more: true };
+  assert.equal(asActivityPage(page), page);
+  assert.deepEqual(asActivityPage({ entries: [], more: false }), { entries: [], more: false });
+  for (const bad of [null, undefined, '', [], {}, { entries: null }, { entries: 'x' }, { entries: {} }, { entries: [null] }, { entries: ['Played'] }]) {
+    assert.throws(() => asActivityPage(bad), LoadProblem, JSON.stringify(bad));
+  }
+});
+test('the Activity filter\'s profiles: the rows of a list, else none (as a failed answer gives)', () => {
+  const list = [{ id: 1, name: 'Sam', owner: 'sam' }, { id: 2, name: 'Kids', owner: 'sam' }];
+  assert.deepEqual(profileChoices(list), list);
+  assert.deepEqual(profileChoices([null, list[0], 'Kids', 3]), [list[0]]);
+  for (const bad of [null, undefined, '', 'x', {}, { profiles: list }]) assert.deepEqual(profileChoices(bad), [], JSON.stringify(bad));
 });
 
 // ---- Server tab ----

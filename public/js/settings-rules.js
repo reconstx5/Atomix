@@ -113,6 +113,43 @@ export function asCollections(cols) {
   return cols;
 }
 
+/**
+ * The Plugins tab's list, checked for every part the tab draws without a guard: each plugin a row whose `provides`
+ * is an object of lists (the live sources and actions rows), whose `settings` is a list (of anything but null: a
+ * manifest's odd entries still draw) and whose `config` is an object. A wrong shape is a LoadProblem here, never an
+ * exception while drawing.
+ */
+export function asPlugins(plugins) {
+  asList(plugins).forEach(asObject);
+  for (const p of plugins) {
+    const pr = asObject(p.provides);
+    for (const k of ['sources', 'subtitles', 'homeRows', 'metadata', 'routes']) if (pr[k]) asList(pr[k]);
+    rowsOf(pr.live);
+    rowsOf(p.actions);
+    for (const s of asList(p.settings)) if (s == null) throw new LoadProblem();
+    asObject(p.config);
+  }
+  return plugins;
+}
+
+/** A live source's entry in /api/live/status (a row whose id is `key`), or null: none, or an answer that isn't one. */
+export function sourceStatus(status, key) {
+  const list = Array.isArray(status?.sources) ? status.sources : [];
+  return list.find((s) => s !== null && typeof s === 'object' && s.id === key) || null;
+}
+
+/** A page of the Activity tab: an object with a list of rows; anything else is a LoadProblem. */
+export function asActivityPage(page) {
+  asObject(page);
+  asList(page.entries).forEach(asObject);
+  return page;
+}
+
+/** The profiles for the Activity filter: the rows of a list; anything else is none, as a failed answer is. */
+export function profileChoices(value) {
+  return Array.isArray(value) ? value.filter((p) => p !== null && typeof p === 'object') : [];
+}
+
 export const WHAT = {
   household: 'the profiles',
   dashboard: 'the dashboard',
@@ -277,9 +314,9 @@ const listOf = (names, count) => names.slice(0, 20).join(', ') + (count > 20 ? `
 export function liveSourceText(st, ago) {
   if (!st?.lastRefresh && !st?.error) return null;
   const line = st.lastRefresh ? `Last refresh: ${ago(st.lastRefresh)}${st.summary ? ` · ${st.summary}` : ''}` : 'Not refreshed yet';
-  const unmatched = st.unmatched || [];
+  const unmatched = Array.isArray(st.unmatched) ? st.unmatched : []; // lists that aren't lists are left out
   const radioCount = st.unmatchedRadio?.count || 0;
-  const radioNames = st.unmatchedRadio?.names || [];
+  const radioNames = Array.isArray(st.unmatchedRadio?.names) ? st.unmatchedRadio.names : [];
   return {
     line,
     unmatched: unmatched.length ? { summary: `Channels without guide (${unmatched.length})`, text: listOf(unmatched, unmatched.length) } : null,
