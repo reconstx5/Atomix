@@ -1,1207 +1,141 @@
-// Settings: personal profile for everyone, plus admin screens.
-import { api } from '../api.js';
-import { addDeviceDialog } from '../cast.js';
-import { h, icon, clear, timeAgo, formatClock } from '../dom.js';
-import { orderLibraries, movePinned, oledMode } from '../appearance-rules.js';
-import { button, toast, confirmDialog, field, toggle, pillChoice, avatar, rovingRadios, rowActions, moreButton, emptyState, TOASTS } from '../components.js';
-import { musicAppsCard, scrobblingCard, lastfmFields, quickConnectCard } from './settings-music.js';
-import { installCard } from './settings-install.js';
-import { ACCENT_SWATCHES, clampAccent, onAccent } from '../tint.js';
-import { httpsCard } from './settings-https.js';
-import { downloadAppsCard } from './settings-arr.js';
-import { homeCard, householdHomeSection } from './settings-home.js';
-import { activityTab } from './settings-activity.js';
-import { statsCard, householdSection } from './settings-stats.js';
-import { KIDS_LEVELS, LIBRARY_ICON, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
-import { select, profileDialog, libraryDialog, connectServerDialog, chooseLibrariesDialog, reconnectDialog, renameCollection, collectionDialog, userDialog } from './settings-dialogs.js';
-import { state, setTitle, applyTheme, updatePrefs, signOut, refreshLibraries, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
-
-const TABS = [
-  { id: 'profile', label: 'Profile', icon: 'user' },
-  { id: 'profiles', label: 'Household', icon: 'users', adult: true },
-  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', admin: true },
-  { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
-  { id: 'users', label: 'Users', icon: 'users', admin: true },
-  { id: 'plugins', label: 'Plugins', icon: 'addons', admin: true },
-  { id: 'live', label: 'Live TV', icon: 'live', admin: true, live: true },
-  { id: 'activity', label: 'Activity', icon: 'list', admin: true },
-  { id: 'server', label: 'Server', icon: 'server', admin: true },
-];
+// Settings: the page frame (heading, tab bar, the tab's content) as a Preact screen. A tab that has moved to Preact
+// registers in TAB with its own loadTab() and component; a tab that hasn't is still drawn by its older function
+// (settings-old.js) into a detached element whose nodes the screen puts on the page, as the title page does for books.
+// A tab whose data fails to load, or arrives as something it shouldn't be, says so inside the page, under the tab bar.
+import { html, useState, useRef, useCallback, useLayoutEffect, useAppState } from '../ui.js';
+import { Button, EmptyState, Icon } from '../ui/basics.js';
+import { h } from '../dom.js';
+import { toast } from '../components.js';
+import { visibleTabs, pickTab, loadProblem, LoadProblem, WHAT } from '../settings-rules.js';
+import { isModuleMismatch } from '../offline/recover.js';
+import { OLD } from './settings-old.js';
+import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
 
 /**
- * Comics in .cbr/.cb7 need 7-Zip or unrar (v0.22): what was found, and where to look. Its own section, so the
- * dashboard's refresh every few seconds doesn't wipe a path being typed.
+ * The tabs that have moved: TAB[id] = { loadTab, Tab }. loadTab() → Promise<data> fetches what must be there when the
+ * tab shows; Tab({ data, reload }) draws it, and reload() → Promise<void> fetches again and redraws in place.
  */
-function archiveSection() {
-  const status = h('p', { class: 'archive-status', role: 'status' });
-  const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '/usr/bin/7z or C:\\Program Files\\7-Zip\\7z.exe' });
-  let loaded = false;
-  function update(a) {
-    if (!loaded) {
-      loaded = true;
-      api.get('/api/admin/settings').then((s) => (input.value = s.archiveToolPath || '')).catch(() => {});
-    }
-    const text = a?.available ? `7-Zip found: ${a.kind === 'unrar' ? 'unrar' : '7z'} ${a.version} (${a.path}) — .cbr and .cb7 comics can be read` : '7-Zip or unrar not found — install 7-Zip to read .cbr and .cb7 comics';
-    if (status.textContent !== ` ${text}`) status.replaceChildren(h('span', { class: `dot ${a?.available ? 'ok' : 'bad'}` }), ` ${text}`);
-  }
-  const save = button('Save and look again', {
-    variant: 'secondary',
-    onClick: async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      try {
-        await api.put('/api/admin/settings', { archiveToolPath: input.value.trim() });
-        const a = (await api.get('/api/admin/dashboard')).tools.archive;
-        update(a);
-        toast(a?.available ? '7-Zip found' : '7-Zip or unrar not found', { type: a?.available ? 'info' : 'error' });
-      } catch (err) {
-        toast(err.message, { type: 'error' });
-      } finally {
-        b.disabled = false;
-      }
-    },
-  });
-  const el = section('Comics', status, field('7-Zip or unrar path', input, 'Leave empty to look for 7z, 7za, 7zz or unrar'), h('div', { class: 'actions' }, save));
-  return { el, update };
+export const TAB = {};
+
+const NO_SERVER = "Can't reach the Atomix server. Check it's still running, then try again.";
+// What a tab's sentence names (WHAT knows Household as "household"; the Profile tab loads nothing of its own).
+const whatOf = (id) => WHAT[id === 'profiles' ? 'household' : id] ?? 'your profile';
+
+/** The sentence for a failed load; a failure that is neither the server's answer nor the network is also logged. */
+function problemOf(err, id) {
+  const sentence = loadProblem(err, whatOf(id));
+  if (!(err instanceof LoadProblem) && typeof err?.status !== 'number' && sentence !== NO_SERVER) console.error(err);
+  return sentence;
 }
 
-function section(title, ...children) {
-  return h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, children);
-}
-
-/** v0.29 visual refresh B3: which libraries the menu shows, and in what order. The rest are under "More libraries". */
-function menuCard() {
-  const box = h('div', { class: 'menu-libraries' });
-  const draw = (focus) => {
-    clear(box);
-    const { pinned, rest } = orderLibraries(state.libraries, state.profile?.prefs?.pinnedLibraries);
-    const ids = pinned.map((l) => l.id);
-    const set = async (list, again) => {
-      await save(() => updatePrefs({ pinnedLibraries: list }), 'Menu updated');
-      draw(again);
-    };
-    for (const l of [...pinned, ...rest]) {
-      const i = ids.indexOf(l.id);
-      const up = button('Move up', { variant: 'ghost', onClick: () => set(movePinned(ids, l.id, -1), [l.id, 'Move up']), attrs: { disabled: i <= 0 } });
-      const down = button('Move down', { variant: 'ghost', onClick: () => set(movePinned(ids, l.id, 1), [l.id, 'Move down']), attrs: { disabled: i < 0 || i >= ids.length - 1 } });
-      box.append(h('div', { class: 'menu-library', 'data-library': String(l.id) }, toggle(`Pin ${l.name}`, i >= 0, (v) => set(movePinned(ids, l.id, v ? 'pin' : 'unpin'), [l.id, 'pin'])), up, down));
-    }
-    if (focus) {
-      const row = box.querySelector(`[data-library="${focus[0]}"]`);
-      const target = focus[1] === 'pin' ? row?.querySelector('input') : [...(row?.querySelectorAll('button:not([disabled])') || [])].find((b) => b.textContent.trim() === focus[1]) || row?.querySelector('input');
-      target?.focus();
-    }
-  };
-  draw();
-  return section('Menu', h('p', { class: 'hint' }, 'Pinned libraries show in the menu in this order. The rest are under More libraries.'), box);
-}
-
-async function save(fn, message = 'Saved') {
-  try {
-    const out = await fn();
-    toast(message, { type: 'success' });
-    return out;
-  } catch (err) {
-    toast(err.message, { type: 'error' });
-    throw err;
-  }
-}
-
-// ---------------- Accent colour (visual refresh A6) ----------------
-// Ten curated colours, "Theme default" and a "Custom…" hex field, in every theme. The colour is stored as chosen; each
-// theme clamps it to what reads on it (tint.js clampAccent), and each swatch shows the clamped colour for the theme in
-// use. Swatches are plain buttons with aria-pressed and the colour's name, so the arrows reach them like any control.
-const BAD_HEX = 'Enter a colour like #3a7bff.';
-function accentPicker(prefs, themes, themeId) {
-  const schemeOf = (id) => (themes.find((t) => t.id === id)?.colorScheme === 'light' ? 'light' : 'dark');
-  let chosen = prefs.accent ? prefs.accent.toLowerCase() : null;
-  let scheme = schemeOf(themeId);
-  const labelId = `accent-${Math.random().toString(36).slice(2, 9)}`;
-  const tick = () => h('span', { class: 'accent-tick', 'aria-hidden': 'true' }, icon('check', { size: 18 }));
-  const def = h('button', { type: 'button', class: 'btn btn-ghost accent-default', 'aria-pressed': 'false', onClick: () => pick(null) }, tick(), h('span', {}, 'Theme default'));
-  const swatches = ACCENT_SWATCHES.map((s) =>
-    h('button', { type: 'button', class: 'accent-swatch', 'aria-pressed': 'false', 'aria-label': s.name, title: s.name, dataset: { hex: s.hex }, onClick: () => pick(s.hex) }, tick()),
-  );
-  const hexId = `${labelId}-hex`;
-  const errorId = `${labelId}-error`;
-  const preview = h('span', { class: 'accent-preview', 'aria-hidden': 'true' });
-  const hex = h('input', { id: hexId, class: 'accent-hex', type: 'text', inputmode: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: 7, size: 9, placeholder: '#3a7bff', 'aria-describedby': errorId });
-  const error = h('p', { class: 'accent-error', id: errorId, role: 'alert' });
-  const apply = button('Apply', { variant: 'primary', attrs: { class: 'btn btn-primary accent-apply' }, onClick: () => fromField() });
-  hex.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      fromField();
-    }
-  });
-  hex.addEventListener('input', () => showError(false));
-
-  function showError(on) {
-    error.textContent = on ? BAD_HEX : '';
-    hex.setAttribute('aria-invalid', String(on));
-  }
-  function fromField() {
-    const v = hex.value.trim().toLowerCase();
-    const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/.exec(v);
-    if (!m) return showError(true);
-    const full = '#' + (m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1]);
-    pick(full);
-  }
-  async function pick(value) {
-    showError(false);
-    try {
-      await save(() => updatePrefs({ accent: value }), value ? 'Accent colour updated' : 'Accent colour: theme default');
-    } catch {
-      return; // save() has said what went wrong
-    }
-    chosen = value;
-    paint();
-  }
-  function paint() {
-    const custom = chosen && !ACCENT_SWATCHES.some((s) => s.hex === chosen);
-    def.setAttribute('aria-pressed', String(!chosen));
-    for (const b of swatches) {
-      b.style.setProperty('--sw', clampAccent(b.dataset.hex, scheme));
-      b.style.setProperty('--sw-ink', onAccent(clampAccent(b.dataset.hex, scheme)));
-      b.setAttribute('aria-pressed', String(b.dataset.hex === chosen));
-    }
-    if (custom && document.activeElement !== hex) hex.value = chosen;
-    preview.style.setProperty('--sw', custom ? clampAccent(chosen, scheme) : 'transparent');
-    preview.classList.toggle('is-empty', !custom);
-  }
-  const hintText = (id) => (themes.find((t) => t.id === id)?.artworkTint ? 'Used when a title has no artwork to take its colour from. ' : '') + 'Each colour is adjusted so it stays readable in this theme.';
-  const hint = h('p', { class: 'hint' }, hintText(themeId));
-  paint();
-  const el = h(
-    'div',
-    { class: 'field accent-picker' },
-    h('p', { class: 'field-label', id: labelId }, 'Accent colour'),
-    hint,
-    h('div', { class: 'accent-swatches', role: 'group', 'aria-labelledby': labelId }, def, swatches),
-    h('div', { class: 'accent-custom' }, h('label', { for: hexId, class: 'field-label' }, 'Custom…'), preview, hex, apply),
-    error,
-  );
-  return {
-    el,
-    repaint(id) {
-      scheme = schemeOf(id);
-      hint.textContent = hintText(id);
-      paint();
-    },
-  };
-}
-
-// ---------------- Profile ----------------
-async function profileTab(el) {
-  const user = state.user;
-  const profile = state.profile;
-  const prefs = profile.prefs || {};
-  // The server's default theme first (Orbit, normally); the rest as the server lists them.
-  const themes = [...state.themes].sort((a, b) => (b.id === state.status.defaultTheme) - (a.id === state.status.defaultTheme));
-  const current = prefs.theme || state.status.defaultTheme;
-
-  const themeGrid = rovingRadios(h('div', { class: 'theme-grid', role: 'radiogroup', 'aria-label': 'Theme' }));
-  for (const t of themes) {
-    const p = t.preview || {};
-    const selected = t.id === current;
-    themeGrid.append(
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'theme-card',
-          role: 'radio',
-          'aria-checked': String(selected),
-          onClick: async () => {
-            await save(() => updatePrefs({ theme: t.id }), `Theme: ${t.name}`);
-            accent.repaint(t.id);
-            for (const c of themeGrid.children) c.setAttribute('aria-checked', String(c === themeGrid.children[themes.indexOf(t)]));
-          },
-        },
-        h(
-          'span',
-          { class: 'theme-swatch', style: { '--sw-bg': p.background || '#111', '--sw-surface': p.surface || '#222', '--sw-accent': p.accent || '#f60' } },
-          h('span', { class: `sw-nav sw-${t.layout}` }),
-          h('span', { class: 'sw-card' }),
-          h('span', { class: 'sw-card' }),
-          h('span', { class: 'sw-card' }),
-        ),
-        h('span', { class: 'theme-name' }, t.name),
-        h('span', { class: 'theme-desc' }, t.description),
-      ),
-    );
-  }
-
-  const accent = accentPicker(prefs, themes, current);
-
-  const quality = select(
-    [
-      ['original', 'Original (best)'],
-      ['1080', '1080p'],
-      ['720', '720p — good for remote/mobile'],
-      ['480', '480p — low bandwidth'],
-    ],
-    prefs.quality || 'original',
-  );
-  quality.addEventListener('change', () => save(() => updatePrefs({ quality: quality.value })));
-  const subSize = select(
-    [
-      [0.8, 'Small'],
-      [1, 'Medium'],
-      [1.3, 'Large'],
-      [1.7, 'Extra large'],
-    ],
-    prefs.subtitleSize || 1,
-  );
-  subSize.addEventListener('change', () => save(() => updatePrefs({ subtitleSize: Number(subSize.value) })));
-  const subLang = h('input', { value: prefs.subtitleLanguage || '', placeholder: 'e.g. en', maxlength: 3, size: 6 });
-  subLang.addEventListener('change', () => save(() => updatePrefs({ subtitleLanguage: subLang.value.trim().toLowerCase() || null })));
-  const audioLang = h('input', { value: prefs.audioLanguage || '', placeholder: 'e.g. en', maxlength: 3, size: 6 });
-  audioLang.addEventListener('change', () => save(() => updatePrefs({ audioLanguage: audioLang.value.trim().toLowerCase() || null })));
-
-  const displayName = h('input', { value: user.displayName, maxlength: 40, autocomplete: 'nickname' });
-  displayName.addEventListener('change', () =>
-    save(async () => {
-      state.user = (await api.patch('/api/me', { displayName: displayName.value })).user;
-    }),
-  );
-
-  const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true });
-  const next = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 });
-  const confirm = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 });
-  const pwForm = h('form', { class: 'stack' }, field('Current password', cur), field('New password', next, 'At least 8 characters.'), field('Confirm new password', confirm), button('Change password', { type: 'submit', variant: 'secondary' }));
-  pwForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (next.value !== confirm.value) return toast("New passwords don't match", { type: 'error' });
-    await save(() => api.post('/api/me/password', { current: cur.value, password: next.value }), 'Password changed. Other devices were signed out.');
-    pwForm.reset();
-  });
-
-  el.append(
-    section(
-      'Appearance',
-      themeGrid,
-      accent.el,
-      toggle('Reduce motion', prefs.reduceMotion, (v) => save(() => updatePrefs({ reduceMotion: v })), { hint: 'Nothing grows, slides or zooms. Fades stay, so you can still see what changed.' }),
-      pillChoice('Glass', [['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']], document.documentElement.dataset.glass || 'tinted', (v) => save(() => updatePrefs({ glass: v, reduceEffects: null })), { hint: 'How see-through menus and panels are. Solid is easiest to read and fastest on TVs.' }),
-      document.documentElement.style.colorScheme === 'light' ? null : toggle('True black (for OLED screens)', oledMode(prefs, themes.find((t) => t.id === current) || { colorScheme: 'dark' }), (v) => save(() => updatePrefs({ oled: v })), { hint: 'A black page with thin edges on panels. Saves power on OLED TVs and phones.' }),
-      toggle('More contrast', document.documentElement.dataset.contrast === 'more', (v) => save(() => updatePrefs({ contrast: v ? 'more' : 'normal' })), { hint: 'Stronger text, solid panels and clear edges on buttons and cards.' }),
-      pillChoice('Text size', [[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']], prefs.textScale || 1, (v) => save(() => updatePrefs({ textScale: v })), { hint: 'Makes the words bigger everywhere in Atomix.' }),
-      toggle('Play previews on cards', prefs.cardPreviews !== false, (v) => save(() => updatePrefs({ cardPreviews: v })), { hint: 'After a moment on a title, a few silent seconds of it play on the card. Never on kids profiles or with Reduce motion on.' }),
-    ),
-    section(
-      'Playback',
-      h('div', { class: 'form-grid' }, field('Default quality', quality, 'Lower quality converts video on the server to save bandwidth.'), field('Subtitle size', subSize), field('Preferred subtitle language', subLang, 'Two-letter code. Leave empty to only show forced subtitles.'), field('Preferred audio language', audioLang)),
-      toggle('Play the next episode automatically', prefs.autoplayNext !== false, (v) => save(() => updatePrefs({ autoplayNext: v }))),
-      toggle('Skip intros automatically', prefs.skipIntros === true, (v) => save(() => updatePrefs({ skipIntros: v })), { hint: 'You can still choose Watch it when it skips.' }),
-    ),
-    menuCard(),
-    homeCard(),
-    listeningCard(prefs),
-    statsCard(),
-    musicAppsCard(),
-    scrobblingCard(),
-    state.status?.quickConnect ? quickConnectCard() : null,
-    installCard(),
-    isKidsProfile()
-      ? section('Profile', h('div', { class: 'profile-line' }, avatar(profile, 48), h('div', {}, h('strong', {}, profile.name), h('p', { class: 'muted' }, 'Kids profile'))), h('div', { class: 'actions' }, button('Switch profile', { icon: 'users', href: '#/profiles' })))
-      : section(
-          'Account',
-          h('div', { class: 'form-grid' }, field('Display name', displayName), h('div', {}, h('p', { class: 'muted' }, `Signed in as ${user.username} (${user.role}) · watching as ${profile.name}`), h('div', { class: 'actions' }, button('Switch profile', { icon: 'users', variant: 'ghost', href: '#/profiles' }), button('Sign out', { icon: 'logout', variant: 'ghost', onClick: signOut })))),
-          h('h3', {}, 'Change password'),
-          pwForm,
-        ),
-  );
-}
-
-// ---------------- Listening (v0.22): audiobooks and podcasts skip back and forward by these ----------------
-function listeningCard(prefs) {
-  const pick = (values, current, key, label) => {
-    const sel = h('select', {}, values.map((v) => h('option', { value: String(v), selected: v === current }, `${v} seconds`)));
-    sel.addEventListener('change', () => save(() => updatePrefs({ [key]: Number(sel.value) })));
-    return field(label, sel);
-  };
-  return section(
-    'Listening',
-    h('p', { class: 'muted' }, 'For audiobooks and podcasts: the skip buttons, J and L, and Left and Right on the player bar.'),
-    h('div', { class: 'form-grid' }, pick([5, 10, 15, 30, 45, 60], prefs.spokenBack ?? 15, 'spokenBack', 'Skip back'), pick([10, 15, 30, 45, 60, 90, 120], prefs.spokenForward ?? 30, 'spokenForward', 'Skip forward')),
-    // v0.28: even volume for music.
-    toggle('Even out volume between songs', prefs.levelVolume !== false, (v) => save(() => updatePrefs({ levelVolume: v })), { hint: 'Quiet and loud songs play at about the same volume. Not on iPhone or iPad.' }),
-  );
-}
-
-// ---------------- Profiles ----------------
-async function profilesTab(el) {
-  const profiles = await api.get('/api/profiles');
-  el.append(h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Each profile has its own watch history, Continue Watching row and preferences. Kids profiles only see titles up to the rating you choose.'), button('Add profile', { icon: 'plus', variant: 'primary', autofocus: true, onClick: async () => (await profileDialog()) === 'ok' && refreshView() })));
-  const list = h('ul', { class: 'profile-list', role: 'list' });
-  for (const p of profiles) {
-    const level = KIDS_LEVELS.find(([age]) => age === p.maxAge)?.[1] || `up to age ${p.maxAge}`;
-    list.append(
-      h(
-        'li',
-        { class: 'panel profile-row' },
-        avatar(p, 56),
-        h('div', { class: 'profile-row-info' }, h('h2', {}, p.name, p.id === state.profile.id ? h('span', { class: 'chip' }, 'You') : null), h('p', { class: 'muted' }, [p.isPrimary ? 'Main profile' : null, p.kids ? `Kids · ${level}` : null, p.hasPin ? 'PIN set' : null, p.libraries ? `${p.libraries.length} librar${p.libraries.length === 1 ? 'y' : 'ies'}` : null].filter(Boolean).join(' · ') || 'Standard profile')),
-        rowActions(p.name, [
-          { label: 'Edit', icon: 'edit', title: `Edit ${p.name}`, onSelect: async () => (await profileDialog(p)) === 'ok' && refreshView() },
-          p.isPrimary
-            ? null
-            : {
-                label: 'Delete',
-                icon: 'trash',
-                danger: true,
-                title: `Delete ${p.name}`,
-                onSelect: async () => {
-                  if (await confirmDialog(`Delete ${p.name}?`, 'Their watch history and preferences will be removed.', { confirm: 'Delete', danger: true })) {
-                    await api.del(`/api/profiles/${p.id}`);
-                    refreshView();
-                  }
-                },
-              },
-        ]),
-      ),
-    );
-  }
-  el.append(list);
-}
-
-// ---------------- Dashboard ----------------
-const TASK_PAUSED = {
-  converting: 'Paused while someone watches a video the server is converting.',
-  'no-ffmpeg': 'Waiting for ffmpeg. Install it to make previews and find intros.',
-  disabled: 'Both are turned off in Server settings.',
-};
-
-/** What the background jobs are doing, what's left, and anything that failed. */
-function backgroundSection(t, reload) {
-  const doing = { previews: 'Making seek-bar previews for', thumb: 'Making a thumbnail for', clip: 'Making a preview clip for', lyrics: 'Reading the lyrics in', subtitles: 'Reading the subtitles in', intros: 'Finding intros in' };
-  const now = t.running ? `${doing[t.running.job] || 'Working on'} ${t.running.title}.` : TASK_PAUSED[t.paused] || 'Nothing running right now.';
-  const waiting = [
-    t.queued.previews ? `${t.queued.previews} ${t.queued.previews === 1 ? 'title' : 'titles'} waiting for previews` : null,
-    t.queued.intros ? `${t.queued.intros} ${t.queued.intros === 1 ? 'season' : 'seasons'} waiting for an intro check` : null,
-    t.queued.thumbs ? `${t.queued.thumbs} ${t.queued.thumbs === 1 ? 'extra' : 'extras'} waiting for a thumbnail` : null,
-    t.queued.clips ? `${t.queued.clips} ${t.queued.clips === 1 ? 'title' : 'titles'} waiting for a preview clip` : null,
-    t.queued.lyrics ? `${t.queued.lyrics} ${t.queued.lyrics === 1 ? 'song' : 'songs'} waiting for a lyrics check` : null,
-    t.queued.subtitles ? `${t.queued.subtitles} ${t.queued.subtitles === 1 ? 'title' : 'titles'} waiting for a subtitle check` : null,
-  ].filter(Boolean);
-  return section(
-    'Background tasks',
-    h('p', {}, now, waiting.length ? ` ${waiting.join(', ')}.` : ''),
-    t.failed.length
-      ? h('ul', { class: 'plain-list' }, t.failed.map((f) => h('li', {}, h('strong', {}, f.title), ` (${{ previews: 'previews', clip: 'preview clip' }[f.job] || 'intro check'}): `, h('span', { class: 'danger-text' }, f.error || 'failed'))))
-      : null,
-    t.failed.length ? button('Try again', { icon: 'refresh', onClick: async () => (await api.post('/api/admin/tasks/retry', {}), toast('Trying again'), reload()) }) : null,
-  );
-}
-
-async function dashboardTab(el) {
-  const body = h('div');
-  const archive = archiveSection();
-  el.append(body, archive.el, householdSection());
-  async function load() {
-    const [d, tasks, live] = await Promise.all([api.get('/api/admin/dashboard'), api.get('/api/admin/tasks'), api.get('/api/live/status').catch(() => null)]);
-    const liveErrors = (live?.sources || []).filter((s) => s.error).map((s) => h('p', { class: 'form-error', role: 'status' }, `Live TV: ${s.error}`));
-    clear(body);
-    const t = d.tools;
-    archive.update(t.archive);
-    const toolRow = (name, info) => h('li', {}, h('span', { class: `dot ${info.available ? 'ok' : 'bad'}` }), h('strong', {}, name), ' ', info.available ? `v${info.version}` : h('span', { class: 'danger-text' }, `not found (${info.path})`));
-    // (a section that isn't there is null: left out, not printed as "null")
-    body.append(...[
-      h(
-        'div',
-        { class: 'stat-grid' },
-        [
-          ['Movies', d.counts.movies],
-          ['Shows', d.counts.shows],
-          ['Episodes', d.counts.episodes],
-          d.counts.albums ? ['Albums', d.counts.albums] : null,
-          d.counts.tracks ? ['Songs', d.counts.tracks] : null,
-          ['Users', d.counts.users],
-        ].filter(Boolean).map(([k, v]) => h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, String(v)), h('span', { class: 'stat-label' }, k))),
-      ),
-      section(
-        'Now playing',
-        d.sessions.length
-          ? h(
-              'table',
-              { class: 'table' },
-              h('thead', {}, h('tr', {}, ['Who', 'What', 'Mode', 'Position', ''].map((c) => h('th', { scope: 'col' }, c)))),
-              h(
-                'tbody',
-                {},
-                d.sessions.map((s) =>
-                  h(
-                    'tr',
-                    {},
-                    h('td', {}, s.user, h('br'), h('small', { class: 'muted' }, s.clientIp || '')),
-                    h('td', {}, h('a', { href: `#/item/${s.itemId}` }, s.title)),
-                    h('td', {}, h('span', { class: `chip mode-${s.mode}` }, s.mode), s.quality !== 'original' ? ` ${s.quality}p` : '', h('br'), h('small', { class: 'muted' }, s.reasons?.join(', ') || '')),
-                    h('td', {}, `${formatClock(s.position)}${s.paused ? ' (paused)' : ''}`),
-                    h('td', {}, button('', { icon: 'close', variant: 'ghost', title: 'Stop this stream', onClick: async () => (await api.post(`/api/admin/sessions/${s.id}/stop`, {}), load()) })),
-                  ),
-                ),
-              ),
-            )
-          : emptyState({ title: 'Nobody is watching right now', icon: 'play', level: 3 }),
-      ),
-      d.tuners?.length
-        ? section(
-            'Tuners in use',
-            h(
-              'table',
-              { class: 'table' },
-              h('thead', {}, h('tr', {}, ['Channel', 'Watching', 'Recording'].map((c) => h('th', { scope: 'col' }, c)))),
-              h('tbody', {}, d.tuners.map((t) => h('tr', {}, h('td', {}, t.channel), h('td', {}, t.viewers.length ? t.viewers.join(', ') : '—'), h('td', {}, t.recording ? `Recording ${t.recording}` : '—')))),
-            ),
-          )
-        : null,
-      d.downloadsPreparing ? section('Downloads', h('p', {}, `Preparing downloads: ${d.downloadsPreparing}`)) : null,
-      d.nextRecordings?.length
-        ? section(
-            'Next recordings',
-            h('ul', { class: 'plain-list' }, d.nextRecordings.map((r) => h('li', {}, h('strong', {}, r.title), ` · ${r.channel} · ${new Date(r.start).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`))),
-            h('a', { href: '#/live/recordings' }, 'All recordings'),
-          )
-        : null,
-      section(
-        'Library scan',
-        h('p', {}, d.scan.running ? `Scanning ${d.scan.library}: ${d.scan.phase} (${d.scan.done}/${d.scan.total || '?'})` : `Idle. Last scan finished ${timeAgo(d.scan.finishedAt)}${d.scan.error ? ` with an error: ${d.scan.error}` : ''}.`),
-        d.scan.warning ? h('p', { class: 'form-error', role: 'status' }, `${d.scan.warning}. Is the drive connected?`) : null,
-        ...liveErrors,
-        h(
-          'div',
-          { class: 'actions' },
-          button('Scan all libraries', { icon: 'refresh', onClick: async () => (await api.post('/api/scan', {}), TOASTS.scanStarted(), setTimeout(load, 800)) }),
-          button('Refresh all metadata', {
-            icon: 'sparkle',
-            variant: 'ghost',
-            onClick: async () => {
-              if (await confirmDialog('Refresh all metadata?', 'This re-downloads descriptions and artwork for everything. It can take a while for big libraries.', { confirm: 'Refresh' })) {
-                await api.post('/api/scan', { refreshMetadata: true });
-                TOASTS.refreshStarted();
-              }
-            },
-          }),
-        ),
-        !d.tmdbConfigured ? h('p', { class: 'notice' }, icon('info'), ' No TMDB API key yet — posters and descriptions will be limited. ', h('a', { href: '#/settings/server' }, 'Add one in Server settings.')) : null,
-      ),
-      backgroundSection(tasks, load),
-      d.servers?.length
-        ? section(
-            'Connected servers',
-            h('ul', { class: 'plain-list servers-card' }, d.servers.map((s) => { const st = serverState(s); return h('li', {}, h('span', { class: `dot ${st.bad ? 'bad' : 'ok'}` }), h('strong', {}, s.name), ' ', h('span', { class: `server-state${st.bad ? ' bad' : ''}` }, st.text)); })),
-            h('a', { href: '#/settings/libraries' }, 'Manage in Libraries'),
-          )
-        : null,
-      section(
-        'Server',
-        h(
-          'ul',
-          { class: 'plain-list' },
-          toolRow('ffmpeg', t.ffmpeg),
-          toolRow('ffprobe', t.ffprobe),
-          h('li', {}, h('strong', {}, 'H.264 encoders in ffmpeg: '), t.encoders.length ? t.encoders.join(', ') : 'none', h('small', { class: 'muted' }, ' (hardware ones also need a matching GPU)')),
-          h('li', {}, h('strong', {}, 'Atomix '), d.server.version, ' on Node ', d.server.node, ` · ${d.server.platform}`),
-          h('li', {}, h('strong', {}, 'Uptime '), formatClock(d.server.uptime), ` · ${d.server.memoryMb} MB RAM · ${d.server.cpus} CPU threads`),
-          h('li', {}, h('strong', {}, 'Data folder '), h('code', {}, d.server.dataDir)),
-        ),
-        !t.ffmpeg.available
-          ? h('p', { class: 'notice' }, icon('info'), ' Install ffmpeg to play MKV/HEVC files and read media info. On Windows: ', h('code', {}, 'winget install Gyan.FFmpeg'), ', then restart Atomix.')
-          : null,
-        button('Re-check ffmpeg', { variant: 'ghost', icon: 'refresh', onClick: async () => (await api.post('/api/admin/tools/recheck', {}), load()) }),
-      ),
-    ].filter(Boolean));
-  }
-  await load();
-  const timer = setInterval(() => load().catch(() => {}), 5000);
-  return () => clearInterval(timer);
-}
-
-// ---------------- Libraries ----------------
-// ---------------- Connected servers (admins) ----------------
-const kindName = (k) => SERVER_KINDS.find(([id]) => id === k)?.[1] || k;
-
-/** "Synced 2 h ago", "Sign in again", "Can't reach <name>" — one line for a server's state. */
-function serverState(s) {
-  if (s.status === 'unauthorized') return { text: 'Sign in again', bad: true };
-  if (s.status === 'unreachable') return { text: `Can't reach ${s.name}`, bad: true };
-  return { text: s.lastSync ? `Synced ${timeAgo(s.lastSync)}` : 'Not synced yet', bad: false };
-}
-
-function serversPanel(servers) {
-  const rows = servers.map((s) => {
-    const st = serverState(s);
-    const address = s.url.replace(/^https?:\/\//, '');
-    const gone = s.libraries.filter((l) => l.gone);
-    return h(
-      'div',
-      { class: 'server-row', 'data-id': s.id },
-      icon('server', { size: 28 }),
-      h(
-        'div',
-        { class: 'server-info' },
-        h('h3', {}, s.name),
-        h('p', { class: 'muted' }, `${kindName(s.kind)} · ${address} · ${s.libraries.length ? s.libraries.map((l) => l.name).join(', ') : 'no libraries added'}${s.relay ? ' · via Plex relay (slow)' : ''}`),
-        h('p', { class: `server-state${st.bad ? ' bad' : ''}` }, st.bad ? icon('info', { size: 16 }) : null, st.text, gone.length ? ` · No longer on ${s.name}: ${gone.map((l) => l.name).join(', ')}` : ''),
-      ),
-      h(
-        'div',
-        { class: 'actions' },
-        s.status === 'unauthorized'
-          ? button('Sign in again', { icon: 'lock', variant: 'primary', onClick: async () => { if ((await reconnectDialog(s)) === 'ok') refreshView(); } })
-          : button('Sync now', { icon: 'refresh', onClick: async () => (await api.post(`/api/servers/${s.id}/sync`, {}), toast(`Syncing ${s.name}…`)) }),
-        button('Libraries…', { icon: 'grid', variant: 'ghost', onClick: async () => { if ((await chooseLibrariesDialog(s)) === 'ok') { await refreshLibraries(); refreshView(); } } }),
-        button('Remove', {
-          icon: 'trash',
-          variant: 'ghost danger',
-          onClick: async () => {
-            if (await confirmDialog(`Remove ${s.name}?`, 'Its libraries leave Atomix, with everyone’s watch history for them. Nothing changes on that server.', { confirm: 'Remove', danger: true })) {
-              await api.del(`/api/servers/${s.id}`);
-              await refreshLibraries();
-              refreshView();
-            }
-          },
-        }),
-      ),
-    );
-  });
-  return h(
-    'section',
-    { class: 'panel servers-panel' },
-    h('div', { class: 'panel-head' }, h('div', {}, h('h2', {}, 'Connected servers'), h('p', { class: 'muted' }, 'A Jellyfin, Emby, Plex or Atomix server you already run. Its libraries appear beside your own and play through this Atomix.')), button('Connect a server…', { icon: 'plus', variant: 'primary', onClick: async () => { if ((await connectServerDialog()) === 'ok') { await refreshLibraries(); refreshView(); } } })),
-    rows.length ? h('div', { class: 'server-list' }, rows) : emptyState({ title: 'No servers connected', icon: 'cloud', level: 3 }),
-  );
-}
-
-/** "Remove missing titles": count them, ask in the library's own panel, then remove them. */
-async function removeMissing(lib, panel) {
-  if (!panel || panel.querySelector('.library-confirm')) return;
-  const { count } = await api.post(`/api/admin/libraries/${lib.id}/remove-missing`, { dryRun: true });
-  if (!count) return toast('No missing titles in this library');
-  const ask = h('div', { class: 'library-confirm', role: 'group', 'aria-label': 'Remove missing titles' });
-  const done = () => {
-    ask.remove();
-    panel.querySelector('.actions button')?.focus();
-  };
-  const remove = button('Remove', {
-    variant: 'danger',
-    onClick: async () => {
-      remove.disabled = true;
-      const r = await api.post(`/api/admin/libraries/${lib.id}/remove-missing`, {}).catch((err) => (toast(err.message, { type: 'error' }), null));
-      ask.remove();
-      if (r) {
-        toast(r.removed === 1 ? 'Removed 1 title' : `Removed ${r.removed} titles`);
-        await refreshLibraries();
-        refreshView();
-      }
-    },
-  });
-  ask.append(h('p', {}, count === 1 ? 'Remove 1 title whose file is gone?' : `Remove ${count} titles whose files are gone?`), h('div', { class: 'actions' }, remove, button('Cancel', { variant: 'ghost', onClick: done })));
-  panel.append(ask);
-  remove.focus();
-}
-
-async function librariesTab(el) {
-  const panels = new Map();
-  const panelOf = (lib) => panels.get(lib.id);
-  const [libs, servers] = await Promise.all([api.get('/api/libraries'), api.get('/api/servers')]);
-  el.append(
-    h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Point Atomix at folders on this computer or server, or connect a media server you already run. They are scanned automatically.'), button('Add library', { icon: 'plus', variant: 'primary', autofocus: true, onClick: async () => { if ((await libraryDialog()) === 'ok') { await refreshLibraries(); refreshView(); } } })),
-    serversPanel(servers),
-  );
-  if (!libs.length) {
-    el.append(section(null, emptyState({ title: 'No libraries yet', text: 'Add your movie folder first, then your TV folder.', icon: 'film', level: 2 })));
-    return;
-  }
-  const gone = new Set(servers.flatMap((s) => s.libraries.filter((l) => l.gone).map((l) => l.id)));
-  for (const lib of libs) {
-    const caption = lib.serverId
-      ? gone.has(lib.id) ? `No longer on ${lib.serverName} · ${lib.count} ${LIBRARY_NOUN[lib.type] || 'items'} kept` : `On ${lib.serverName} · ${lib.count} ${LIBRARY_NOUN[lib.type] || 'items'} · synced ${timeAgo(lib.lastScan)}`
-      : `${lib.count} ${LIBRARY_NOUN[lib.type] || 'items'} · last scanned ${timeAgo(lib.lastScan)}`;
-    const panel = h(
-        'section',
-        { class: `panel library-panel${lib.serverId ? ' library-remote' : ''}` },
-        h('div', { class: 'library-panel-head' }, icon(lib.serverId ? 'cloud' : LIBRARY_ICON[lib.type] || 'film', { size: 28 }), h('div', {}, h('h2', {}, lib.name), h('p', { class: 'muted' }, caption))),
-        lib.serverId ? null : h('ul', { class: 'plain-list' }, lib.paths.map((p) => h('li', {}, h('code', {}, p)))),
-        h(
-          'div',
-          { class: 'actions' },
-          button(lib.serverId ? 'Sync now' : 'Scan now', { icon: 'refresh', onClick: async () => (await api.post(`/api/libraries/${lib.id}/scan`, {}), (lib.serverId ? TOASTS.syncStarted() : TOASTS.scanStarted())) }),
-          button('Edit', { icon: 'edit', variant: 'ghost', onClick: async () => { if ((await libraryDialog(lib)) === 'ok') { await refreshLibraries(); refreshView(); } } }),
-          lib.serverId ? null : moreButton(lib.name, [{ label: 'Remove missing titles', icon: 'trash', onSelect: () => removeMissing(lib, panelOf(lib)) }]),
-          lib.serverId ? null : button('Delete', {
-            icon: 'trash',
-            variant: 'ghost danger',
-            onClick: async () => {
-              if (await confirmDialog(`Delete ${lib.name}?`, 'This removes it from Atomix (and everyone’s watch history for it). Your files are not touched.', { confirm: 'Delete', danger: true })) {
-                await api.del(`/api/libraries/${lib.id}`);
-                await refreshLibraries();
-                refreshView();
-              }
-            },
-          }),
-        ),
-      );
-    panels.set(lib.id, panel);
-    el.append(panel);
-  }
-  el.append(await collectionsPanel());
-}
-
-// ---------------- Collections (admins) ----------------
-async function collectionsPanel() {
-  const cols = await api.get('/api/collections?all=1');
-  const rows = cols.map((c) =>
-    h(
-      'tr',
-      {},
-      h('td', {}, c.name),
-      h('td', { class: 'muted' }, `${c.owned} of ${c.total}`),
-      h('td', { class: 'muted' }, c.manual ? 'Hand-made' : 'TMDB', c.hidden ? ' · hidden' : ''),
-      h(
-        'td',
-        { class: 'row-actions' },
-        c.manual ? button('Edit', { icon: 'edit', variant: 'ghost', onClick: async () => { if ((await collectionDialog(c)) === 'ok') refreshView(); } }) : null,
-        button('Rename', { icon: 'edit', variant: 'ghost', onClick: () => renameCollection(c) }),
-        c.manual
-          ? button('Delete', { icon: 'trash', variant: 'ghost', onClick: async () => { if (await confirmDialog('Delete this collection?', `“${c.name}” goes; the films stay.`, { confirm: 'Delete', danger: true })) { await api.del(`/api/collections/${c.id}`); refreshView(); } } })
-          : button(c.hidden ? 'Show' : 'Hide', { icon: c.hidden ? 'eye' : 'eyeOff', variant: 'ghost', onClick: async () => { await api.patch(`/api/collections/${c.id}`, { hidden: !c.hidden }); refreshView(); } }),
-      ),
-    ),
-  );
-  return h(
-    'section',
-    { class: 'panel collections-panel' },
-    h('div', { class: 'panel-head' }, h('div', {}, h('h2', {}, 'Collections'), h('p', { class: 'muted' }, 'Film series come from TMDB as your films are matched. Make your own from films and shows.')), button('New collection', { icon: 'plus', variant: 'primary', onClick: async () => { if ((await collectionDialog(null)) === 'ok') refreshView(); } })),
-    cols.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Name'), h('th', { scope: 'col' }, 'In your library'), h('th', { scope: 'col' }, 'From'), h('th', { scope: 'col' }, h('span', { class: 'visually-hidden' }, 'Actions')))), h('tbody', {}, rows))) : emptyState({ title: 'No collections yet', icon: 'list', level: 3 }),
-  );
-}
-
-// ---------------- Users ----------------
-async function usersTab(el) {
-  const users = await api.get('/api/users');
-  el.append(
-    h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Everyone gets their own watch history and preferences.'), button('Add person', { icon: 'plus', variant: 'primary', onClick: async () => (await userDialog()) === 'ok' && refreshView() })),
-    h(
-      'section',
-      { class: 'panel' },
-      h(
-        'table',
-        { class: 'table' },
-        h('thead', {}, h('tr', {}, ['Name', 'Role', 'Last sign-in', ''].map((c) => h('th', { scope: 'col' }, c)))),
-        h(
-          'tbody',
-          {},
-          users.map((u) =>
-            h(
-              'tr',
-              {},
-              h('td', {}, h('strong', {}, u.displayName), h('br'), h('small', { class: 'muted' }, u.username)),
-              h('td', {}, u.role === 'admin' ? 'Admin' : 'Viewer', u.libraryAccess ? h('br') : null, u.libraryAccess ? h('small', { class: 'muted' }, `${u.libraryAccess.length} librar${u.libraryAccess.length === 1 ? 'y' : 'ies'}`) : null, u.role !== 'admin' && u.canDownload ? [h('br'), h('small', { class: 'muted' }, 'Downloads')] : null),
-              h('td', {}, timeAgo(u.lastLogin)),
-              h(
-                'td',
-                { class: 'row-actions-cell' },
-                rowActions(u.username, [
-                  { label: 'Edit', icon: 'edit', title: `Edit ${u.username}`, onSelect: async () => (await userDialog(u)) === 'ok' && refreshView() },
-                  u.id !== state.user.id
-                    ? {
-                        label: 'Delete',
-                        icon: 'trash',
-                        danger: true,
-                        title: `Delete ${u.username}`,
-                        onSelect: async () => {
-                          if (await confirmDialog(`Delete ${u.username}?`, 'Their watch history will be removed too.', { confirm: 'Delete', danger: true })) {
-                            await api.del(`/api/users/${u.id}`);
-                            refreshView();
-                          }
-                        },
-                      }
-                    : null,
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-// ---------------- Plugins ----------------
-function pluginSettingsForm(plugin) {
-  if (!plugin.settings.length) return null;
-  const inputs = {};
-  const fields = plugin.settings.map((s) => {
-    let input;
-    const value = plugin.config[s.key];
-    if (s.type === 'boolean') {
-      input = h('input', { type: 'checkbox', checked: Boolean(value) });
-      inputs[s.key] = () => input.checked;
-      return h('label', { class: 'check' }, input, h('span', {}, s.label));
-    }
-    if (s.type === 'select') input = select((s.options || []).map((o) => (typeof o === 'object' ? [o.value, o.label || o.value] : [o, o])), value);
-    else if (s.type === 'textarea') input = h('textarea', { rows: 5 }, value ?? '');
-    else input = h('input', { type: s.type === 'number' ? 'number' : s.type === 'password' ? 'password' : 'text', value: value ?? '' });
-    inputs[s.key] = () => input.value;
-    return field(s.label, input, s.help);
-  });
-  const form = h('form', { class: 'stack plugin-form' }, fields, button('Save settings', { type: 'submit' }));
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const values = {};
-    for (const [k, get] of Object.entries(inputs)) values[k] = get();
-    await save(() => api.put(`/api/admin/plugins/${plugin.id}/config`, values), `${plugin.name} settings saved`);
-  });
-  return h('details', { class: 'plugin-settings' }, h('summary', {}, 'Settings'), form);
-}
-
-/** A plugin's live source on its card: the last refresh (or why it failed), channels without guide, Refresh now. */
-function liveSourceBlock(source, status) {
-  const st = status?.sources?.find((s) => s.id === source.key) || null;
-  if (!st?.lastRefresh && !st?.error) return null; // not set up yet: its settings below are the next step
-  const line = st?.lastRefresh ? `Last refresh: ${timeAgo(st.lastRefresh)}${st.summary ? ` · ${st.summary}` : ''}` : 'Not refreshed yet';
-  const unmatched = st?.unmatched || [];
-  const radio = { count: st?.unmatchedRadio?.count || 0, names: st?.unmatchedRadio?.names || [] };
-  const refresh = button('Refresh now', {
-    icon: 'refresh',
-    variant: 'secondary',
-    attrs: { class: 'btn btn-secondary plugin-live-refresh' },
-    onClick: async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      try {
-        const r = await api.post(`/api/live/sources/${encodeURIComponent(source.key)}/refresh`, {});
-        if (r.ok) toast(`Refreshed — ${r.channels} ${r.channels === 1 ? 'channel' : 'channels'}`, { type: 'success' });
-        else toast(r.error || "Couldn't refresh", { type: 'error', timeout: 9000 });
-        refreshLibraries?.();
-      } catch (err) {
-        toast(err.message, { type: 'error' });
-      } finally {
-        btn.disabled = false;
-        refreshView();
-      }
-    },
-  });
-  return h(
-    'div',
-    { class: 'plugin-live stack' },
-    h('p', {}, h('strong', {}, `${source.name}: `), line),
-    st?.error ? h('p', { class: 'form-error', role: 'status' }, st.error) : null,
-    st?.warning ? h('p', { class: 'muted' }, st.warning) : null,
-    unmatched.length ? h('details', {}, h('summary', {}, `Channels without guide (${unmatched.length})`), h('p', { class: 'muted small' }, unmatched.slice(0, 20).join(', ') + (unmatched.length > 20 ? ` and ${unmatched.length - 20} more` : ''))) : null,
-    // Radio stations rarely have a guide: folded, after the TV list, so they don't bury it.
-    radio.count ? h('details', {}, h('summary', {}, `Radio without guide (${radio.count})`), h('p', { class: 'muted small' }, radio.names.slice(0, 20).join(', ') + (radio.count > 20 ? ` and ${radio.count - Math.min(20, radio.names.length)} more` : ''))) : null,
-    h('div', { class: 'actions' }, refresh),
-  );
-}
-
-async function pluginsTab(el) {
-  const plugins = await api.get('/api/admin/plugins');
-  const liveStatus = plugins.some((p) => p.provides.live?.length) ? await api.get('/api/live/status').catch(() => null) : null;
-  el.append(
-    h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Plugins live in the ', h('code', {}, 'plugins'), ' folder. Drop a new one in and restart Atomix. See docs/PLUGINS.md to write your own.')),
-  );
-  if (!plugins.length) el.append(section(null, h('p', {}, 'No plugins found.')));
-  for (const p of plugins) {
-    const provides = [
-      ...p.provides.sources.map((s) => `Source: ${s}`),
-      ...(p.provides.subtitles || []).map((s) => `Subtitles: ${s}`),
-      ...p.provides.homeRows.map((s) => `Home row: ${s}`),
-      ...p.provides.metadata.map((s) => `Metadata: ${s}`),
-      ...(p.provides.routes.length ? [`${p.provides.routes.length} API route${p.provides.routes.length === 1 ? '' : 's'}`] : []),
-    ];
-    el.append(
-      h(
-        'section',
-        { class: 'panel plugin-panel' },
-        h(
-          'div',
-          { class: 'plugin-head' },
-          h('div', {}, h('h2', {}, p.name, ' ', h('small', { class: 'muted' }, `v${p.version}`)), h('p', {}, p.description), p.author ? h('p', { class: 'muted small' }, `by ${p.author}`) : null),
-          toggle(p.enabled ? 'On' : 'Off', p.enabled, async (v) => {
-            await save(() => api.post(`/api/admin/plugins/${p.id}/enabled`, { enabled: v }), `${p.name} ${v ? 'enabled' : 'disabled'}`);
-            refreshView();
-          }),
-        ),
-        p.error ? h('p', { class: 'form-error' }, `Failed to load: ${p.error}`) : null,
-        p.enabled && p.status ? h('p', { class: 'muted small plugin-status' }, p.status) : null,
-        provides.length ? h('ul', { class: 'chips', role: 'list' }, provides.map((x) => h('li', { class: 'chip' }, x))) : null,
-        p.enabled && p.actions?.some((a) => a.available)
-          ? h(
-              'div',
-              { class: 'actions plugin-actions' },
-              p.actions.filter((a) => a.available).map((a) =>
-                button(a.label, {
-                  icon: 'sparkle',
-                  variant: 'ghost',
-                  onClick: async (e) => {
-                    const btn = e.currentTarget;
-                    btn.disabled = true;
-                    try {
-                      const r = await api.post(`/api/admin/plugins/${p.id}/actions/${a.id}`, {});
-                      toast(r.message, { type: /failed/i.test(r.message) ? 'error' : 'success', timeout: 7000 });
-                    } catch (err) {
-                      toast(err.message, { type: 'error' });
-                    } finally {
-                      btn.disabled = false;
-                    }
-                  },
-                }),
-              ),
-            )
-          : null,
-        p.enabled ? (p.provides.live || []).map((src) => liveSourceBlock(src, liveStatus)) : null,
-        pluginSettingsForm(p),
-      ),
-    );
-  }
-}
-
-// ---------------- Server ----------------
-async function serverTab(el) {
-  const [s, dash, castInfo] = await Promise.all([api.get('/api/admin/settings'), api.get('/api/admin/dashboard'), api.get('/api/cast/devices').catch(() => null)]);
-  const encoders = dash.tools.encoders;
-  const serverName = h('input', { value: s.serverName, maxlength: 60 });
-  const loginMessage = h('input', { value: s.loginMessage, maxlength: 200, placeholder: 'Optional note on the sign-in page' });
-  const defaultTheme = select(state.themes.map((t) => [t.id, t.name]), s.defaultTheme);
-  const scanInterval = h('input', { type: 'number', min: 0, max: 10080, value: s.scanIntervalMinutes });
-  const remoteSync = h('input', { type: 'number', min: 0, max: 168, value: s.remoteSyncHours ?? 6 });
-  const thumbCache = h('input', { type: 'number', min: 100, max: 100000, value: s.thumbCacheMB ?? 2048 });
-  const tmdbKey = h('input', { type: 'password', value: s.tmdbApiKey, autocomplete: 'off', spellcheck: 'false' });
-  const lastfm = lastfmFields(s);
-  const language = h('input', { value: s.metadataLanguage, maxlength: 10, placeholder: 'en-US' });
-  const ratingCountry = select(
-    [
-      ['NZ', 'New Zealand'],
-      ['AU', 'Australia'],
-      ['GB', 'United Kingdom'],
-      ['IE', 'Ireland'],
-      ['US', 'United States'],
-      ['CA', 'Canada'],
-    ],
-    s.ratingCountry,
-  );
-  // Switches with a short name and the longer sentence as their hint (a screen reader reads both, separately).
-  const transcodingSw = toggle('Convert video when needed', s.transcodingEnabled, null, { hint: 'Let the server convert videos the browser can’t play.' });
-  const transcoding = transcodingSw.querySelector('input');
-  const hwLabel = (id, label, enc) => [id, `${label}${enc && !encoders.includes(enc) ? ' (not detected)' : ''}`];
-  const hwAccel = select(
-    [
-      ['none', 'None — CPU (libx264)'],
-      hwLabel('nvenc', 'NVIDIA NVENC', 'h264_nvenc'),
-      hwLabel('qsv', 'Intel Quick Sync', 'h264_qsv'),
-      hwLabel('vaapi', 'VAAPI (Linux Intel/AMD)', 'h264_vaapi'),
-      hwLabel('amf', 'AMD AMF (Windows)', 'h264_amf'),
-      hwLabel('videotoolbox', 'Apple VideoToolbox', 'h264_videotoolbox'),
-    ],
-    s.hwAccel,
-  );
-  const preset = select(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].map((p) => [p, p]), s.x264Preset);
-  const maxTranscodes = h('input', { type: 'number', min: 1, max: 32, value: s.maxTranscodes });
-  const maxSoftwareHeight = select([[720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '2160p (4K)']], String(s.maxSoftwareHeight || 1080));
-  const pickerIdle = select(
-    [
-      ['15', '15 minutes'],
-      ['30', '30 minutes'],
-      ['60', '1 hour'],
-      ['240', '4 hours'],
-      ['0', 'Never'],
-    ],
-    String(s.pickerIdleMinutes ?? 30),
-  );
-  pickerIdle.name = 'pickerIdleMinutes';
-  const podcastHours = h('input', { name: 'podcastCheckHours', type: 'number', min: 0, max: 168, step: 1, value: s.podcastCheckHours ?? 6, class: 'input-year', inputmode: 'numeric' });
-  const defaultQuality = select(
-    [
-      ['original', 'Original'],
-      ['1080', '1080p'],
-      ['720', '720p'],
-      ['480', '480p'],
-    ],
-    s.defaultQuality,
-  );
-  const vaapiDevice = h('input', { value: s.vaapiDevice });
-  const previewsSw = toggle('Seek-bar previews', s.previewsEnabled, null, { hint: 'Small pictures above the seek bar and for extras (a few MB per movie).' });
-  const clipsSw = toggle('Make preview clips for cards', s.cardClips !== false, null, { hint: 'A silent 5-second clip of each title (a few hundred KB) that cards play after a moment. Needs seek-bar previews on.' });
-  const introsSw = toggle('Find TV intros, recaps and credits', s.introDetection, null, { hint: 'So viewers can skip them, and Up next comes up as the credits start.' });
-  // v0.28: TheIntroDB (sends a show's TMDB id, season and episode numbers and the file's length).
-  const communitySw = toggle('Use shared skip times from TheIntroDB', s.communityTimestamps !== false, null, { hint: 'Fills in recaps and anything the files can’t tell. Atomix sends only the show’s TMDB number, the season and episode numbers and the episode’s length.' });
-  const trailersSw = toggle('Online trailers', s.onlineTrailers !== false, null, { hint: 'Play the movie’s YouTube trailer when there is no local one (never on kids profiles).' });
-  const lyricsSw = toggle('Online lyrics', s.onlineLyrics !== false, null, { hint: 'Ask LRCLIB for lyrics your files don’t have (only the song’s name, artist, album and length are sent).' });
-  const qcSw = toggle('Quick Connect', s.quickConnect !== false, null, { hint: 'TVs can sign in by showing a code that someone signed in approves.' });
-  const [previewsOn, clipsOn, introsOn, trailersOn, lyricsOn, qcOn, communityOn] = [previewsSw, clipsSw, introsSw, trailersSw, lyricsSw, qcSw, communitySw].map((sw) => sw.querySelector('input'));
-  qcOn.name = 'quickConnect';
-  // v0.21 downloads: phone-sized copies the Atomix app keeps on a device.
-  const dlEnabledSw = toggle('Allow downloads', s.downloadsEnabled !== false, null, { hint: 'People you allow can download titles into the Atomix app to watch offline.' });
-  const dlEnabled = dlEnabledSw.querySelector('input');
-  dlEnabled.name = 'downloadsEnabled';
-  const dlDir = h('input', { name: 'downloadsDir', value: s.downloadsDir || '', placeholder: 'In the data folder', spellcheck: 'false', autocomplete: 'off' });
-  const dlCache = h('input', { name: 'downloadsCacheGb', type: 'number', min: 1, max: 2000, value: s.downloadsCacheGb ?? 50, class: 'input-year' });
-  const dlQuality = select([['480', '480p (smallest)'], ['720', '720p'], ['1080', '1080p (largest)']], String(s.downloadQuality || '720'));
-  dlQuality.name = 'downloadQuality';
-  const dlDays = h('input', { name: 'downloadOfflineDays', type: 'number', min: 7, max: 90, value: s.downloadOfflineDays ?? 30, class: 'input-year' });
-  const dlDevice = h('input', { name: 'downloadDeviceGb', type: 'number', min: 1, max: 500, value: s.downloadDeviceGb ?? 20, class: 'input-year' });
-  const downloadsCard = h(
-    'section',
-    { class: 'panel downloads-card' },
-    h('h2', {}, 'Downloads'),
-    dlEnabledSw,
-    h(
-      'div',
-      { class: 'form-grid' },
-      field('Folder for prepared copies', dlDir, 'Leave empty for the data folder.'),
-      field('Keep prepared copies under (GB)', dlCache, 'The oldest are removed first; unused ones after 7 days.'),
-      field('Default quality', dlQuality),
-      field('Downloads last offline (days)', dlDays, 'After this long without reaching Atomix, a device stops playing them.'),
-      field('Space per device (GB)', dlDevice),
-    ),
-  );
-
-  // Casting: the switch, the address TVs fetch from, and the devices (found, or added by address).
-  const castOn = toggle('Enable casting', s.castEnabled !== false, null, { hint: 'Play on Chromecasts and DLNA TVs on your home network, with this page or a phone as the remote.' });
-  const castInput = castOn.querySelector('input');
-  const castBase = h('input', { name: 'castBaseUrl', value: s.castBaseUrl || '', placeholder: castInfo?.baseUrl || 'http://192.168.1.20:8787', inputmode: 'url', spellcheck: 'false', autocomplete: 'off' });
-  const castList = h('div', { class: 'cast-devices' });
-  const castSummary = h('p', { class: 'visually-hidden', 'aria-live': 'polite' });
-  async function drawCastDevices(refresh = false) {
-    clear(castList).append(h('p', { class: 'muted' }, 'Looking for devices…'));
-    const r = await api.get(`/api/cast/devices${refresh ? '?refresh=1' : ''}`).catch((err) => ({ error: err.message }));
-    clear(castList);
-    if (r.error) return castList.append(h('p', { class: 'error-text' }, r.error));
-    if (!r.enabled) return castList.append(h('p', { class: 'muted' }, 'Casting is off. Turn it on and save to look for devices.'));
-    castSummary.textContent = r.devices.length ? `${r.devices.length} ${r.devices.length === 1 ? 'device' : 'devices'} found` : 'No devices found';
-    if (!r.devices.length) castList.append(emptyState({ title: 'No devices found on your network', text: 'Atomix and the TV must be on the same network; Atomix in Docker needs network_mode: host to see them.', icon: 'cast', level: 3 }));
-    for (const d of r.devices) {
-      const removable = d.id.startsWith('manual:');
-      castList.append(
-        h(
-          'div',
-          { class: 'cast-device-row' },
-          icon(d.kind === 'chromecast' ? 'cast' : 'tv', { size: 24 }),
-          h('div', { class: 'cast-device-text' }, h('strong', {}, d.name), h('span', { class: 'muted' }, [d.kind === 'chromecast' ? 'Chromecast' : 'DLNA TV', d.model, d.id.startsWith('manual:') ? 'Added by address' : d.id.startsWith('env:') ? 'From ATOMIX_CAST_DEVICES' : null, d.busy ? 'In use' : null].filter(Boolean).join(' · '))),
-          removable
-            ? button('Remove', {
-                icon: 'trash',
-                variant: 'ghost',
-                onClick: async () => {
-                  if (!(await confirmDialog(`Remove ${d.name}?`, 'It goes off the list. Devices on your network come back when Atomix finds them.', { confirm: 'Remove', danger: true }))) return;
-                  await save(() => api.del(`/api/cast/devices/${encodeURIComponent(d.id)}`), 'Removed');
-                  drawCastDevices();
-                },
-              })
-            : null,
-        ),
-      );
-    }
-  }
-  const castPanel = h(
-    'section',
-    { class: 'panel cast-panel' },
-    h('h2', {}, 'Casting'),
-    castOn,
-    field('Address the TV uses', castBase, `Change this if your TV can't load videos (it must be this computer's address on your home network).${castInfo?.baseUrl && !s.castBaseUrl ? ` Found: ${castInfo.baseUrl}` : ''}`),
-    h('h3', { class: 'cast-devices-title' }, 'Devices'),
-    castList,
-    castSummary,
-    h(
-      'div',
-      { class: 'actions' },
-      button('Find devices again', { icon: 'refresh', onClick: () => drawCastDevices(true) }),
-      button('Add a device by address…', {
-        icon: 'plus',
-        onClick: async () => {
-          if (await addDeviceDialog()) drawCastDevices();
-        },
-      }),
-    ),
-  );
-  drawCastDevices();
-
-  const form = h(
-    'form',
-    { class: 'stack' },
-    section('General', h('div', { class: 'form-grid' }, field('Server name', serverName), field('Default theme', defaultTheme, 'People can still pick their own in Profile.'), field("Ask who's watching after", pickerIdle, 'How long Atomix can sit untouched before it asks again. Playing a video or music counts as being there.'), field('Sign-in page message', loginMessage), field('Rescan every (minutes)', scanInterval, '0 turns automatic scanning off.'), field('Sync connected servers every (hours)', remoteSync, '0 turns automatic syncing off; Sync now in Libraries still works.'), field('Check podcast feeds every (hours)', podcastHours, '0 checks them only when someone presses Check now on a podcasts library.'), field('Picture cache (MB)', thumbCache, "Smaller copies of artwork for faster pages. The least used go first when it's full."))),
-    httpsCard(), // v0.27: the secure address phones need (its own card: it saves as you choose)
-    section(
-      'Metadata',
-      h(
-        'div',
-        { class: 'form-grid' },
-        field('TMDB API key', tmdbKey, 'Get a free key at themoviedb.org → Settings → API (either the "API Key" or the "Read Access Token" works).'),
-        field('Language', language, 'For titles and descriptions, e.g. en-US, en-NZ, fr-FR.'),
-        field('Age ratings from', ratingCountry, 'Used for Kids profiles. If a title has no rating for this country, the US rating is used.'),
-      ),
-      button('Test key', {
-        icon: 'check',
-        variant: 'ghost',
-        onClick: async () => {
-          try {
-            const r = await api.post('/api/admin/metadata/test', {});
-            toast(r.ok ? `Key works — found “${r.sample}”` : 'Key accepted, but no results came back', { type: r.ok ? 'success' : 'info' });
-          } catch (err) {
-            toast(err.message, { type: 'error' });
-          }
-        },
-      }),
-    ),
-    section(
-      'Playback & transcoding',
-      transcodingSw,
-      h(
-        'div',
-        { class: 'form-grid' },
-        field('Hardware acceleration', hwAccel, encoders.length ? `Your ffmpeg includes: ${encoders.join(', ')}. Hardware options also need a matching GPU and drivers.` : 'ffmpeg not found — install it to enable conversion.'),
-        field('CPU encoder speed', preset, 'Faster presets use less CPU but look slightly worse.'),
-        field('Max simultaneous conversions', maxTranscodes, 'Protects a small VPS from overload.'),
-        field('Max software conversion height', maxSoftwareHeight, 'Without a hardware encoder, bigger pictures are scaled down to keep up; hardware encoders ignore this.'),
-        field('Default quality for everyone', defaultQuality),
-        field('VAAPI device', vaapiDevice, 'Only used with VAAPI.'),
-      ),
-    ),
-    castPanel,
-    section(
-      'Background tasks',
-      h('p', { class: 'muted' }, 'These run one at a time at low priority, and wait while someone watches a video the server is converting.'),
-      previewsSw,
-      clipsSw,
-      introsSw,
-      communitySw,
-    ),
-    section(
-      'Online extras',
-      trailersSw,
-      lyricsSw,
-    ),
-    section('Signing in', qcSw),
-    downloadsCard,
-    downloadAppsCard(s), // v0.28: Sonarr/Radarr webhook and the request page (its own card: it saves as you go)
-    lastfm.el,
-    h('div', { class: 'actions sticky-actions' }, button('Save settings', { type: 'submit', variant: 'primary', icon: 'check' })),
-  );
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    await save(async () => {
-      await api.put('/api/admin/settings', {
-        serverName: serverName.value.trim() || 'Atomix',
-        loginMessage: loginMessage.value.trim(),
-        defaultTheme: defaultTheme.value,
-        scanIntervalMinutes: Number(scanInterval.value),
-        remoteSyncHours: Number(remoteSync.value),
-        thumbCacheMB: Number(thumbCache.value),
-        tmdbApiKey: tmdbKey.value.trim(),
-        metadataLanguage: language.value.trim() || 'en-US',
-        ratingCountry: ratingCountry.value,
-        transcodingEnabled: transcoding.checked,
-        hwAccel: hwAccel.value,
-        x264Preset: preset.value,
-        maxTranscodes: Number(maxTranscodes.value),
-        maxSoftwareHeight: Number(maxSoftwareHeight.value),
-        defaultQuality: defaultQuality.value,
-        pickerIdleMinutes: Number(pickerIdle.value),
-        podcastCheckHours: Number(podcastHours.value),
-        vaapiDevice: vaapiDevice.value.trim(),
-        previewsEnabled: previewsOn.checked,
-        cardClips: clipsOn.checked,
-        introDetection: introsOn.checked,
-        communityTimestamps: communityOn.checked,
-        onlineTrailers: trailersOn.checked,
-        onlineLyrics: lyricsOn.checked,
-        quickConnect: qcOn.checked,
-        downloadsEnabled: dlEnabled.checked,
-        downloadsDir: dlDir.value.trim(),
-        downloadsCacheGb: Number(dlCache.value),
-        downloadQuality: dlQuality.value,
-        downloadOfflineDays: Number(dlDays.value),
-        downloadDeviceGb: Number(dlDevice.value),
-        castEnabled: castInput.checked,
-        castBaseUrl: castBase.value.trim(),
-        ...lastfm.values(),
-      });
-      drawCastDevices();
-      state.status = await api.get('/api/status');
-      applyTheme();
-      document.querySelector('.brand-name').textContent = state.status.serverName;
-    });
-  });
-  el.append(form, await householdHomeSection());
-}
-
-// ---------------- Live TV ----------------
-/** Settings → Live TV: the Recording card (where recordings go, how early they start and how late they end). */
-async function liveTab(el) {
-  const s = await api.get('/api/admin/settings');
-  const dir = h('input', { name: 'recordingsDir', value: s.recordingsDir || '', placeholder: s.recordingsDirDefault || '', spellcheck: 'false', autocomplete: 'off' });
-  const pre = h('input', { name: 'recordPre', type: 'number', min: 0, max: 30, step: 1, value: s.recordPre ?? 1, inputmode: 'numeric' });
-  const post = h('input', { name: 'recordPost', type: 'number', min: 0, max: 60, step: 1, value: s.recordPost ?? 3, inputmode: 'numeric' });
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const form = h(
-    'form',
-    { class: 'stack' },
-    field('Recordings folder', dir, 'Any folder on this server. Leave it empty for the default shown. Recordings appear as the "Recordings" TV library.'),
-    field('Start early (minutes)', pre, '0 to 30. A recording starts this long before its programme.'),
-    field('End late (minutes)', post, '0 to 60. A recording ends this long after its programme.'),
-    h('p', { class: 'muted small' }, 'Recordings stop when the folder has less than 5 GB free.'),
-    error,
-    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save')),
-  );
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    error.hidden = true;
-    const say = (text, input) => {
-      error.textContent = text;
-      error.hidden = false;
-      input.focus();
-    };
-    // An emptied field isn't 0 minutes: it is refused, and its field takes the focus.
-    const blank = [pre, post].find((i) => i.value.trim() === '' || !Number.isFinite(Number(i.value)));
-    if (blank) return say('Start early and End late need a number of minutes', blank);
-    try {
-      const out = await api.put('/api/admin/settings', { recordingsDir: dir.value.trim(), recordPre: Number(pre.value), recordPost: Number(post.value) });
-      pre.value = out.recordPre;
-      post.value = out.recordPost;
-      toast('Recording settings saved', { type: 'success' });
-    } catch (err) {
-      // The field the message names (the folder's, unless it speaks of minutes).
-      say(err.message, /minute|early|late/i.test(err.message) ? pre : dir);
-    }
-  });
-  el.append(h('section', { class: 'panel rec-settings' }, h('h2', {}, 'Recording'), form));
-}
-
-const RENDERERS = { profile: profileTab, profiles: profilesTab, dashboard: dashboardTab, libraries: librariesTab, users: usersTab, plugins: pluginsTab, live: liveTab, activity: activityTab, server: serverTab };
-
-export async function render(el, params) {
-  const isAdmin = canAdmin();
-  const tabs = TABS.filter((t) => (!t.admin || isAdmin) && (!t.adult || !isKidsProfile()) && (!t.live || liveAllowed()));
-  const tab = tabs.find((t) => t.id === params.tab) || tabs[0];
-  if (params.tab && tab.id !== params.tab) navigate('#/settings', { replace: true });
+export async function load(params) {
+  const tabs = visibleTabs({ admin: canAdmin(), kids: isKidsProfile(), live: liveAllowed() });
+  const { tab, redirect } = pickTab(tabs, params.tab);
   setTitle(tab.label);
-  const content = h('div', { class: 'settings-content' });
-  el.append(
-    h('header', { class: 'page-head' }, h('h1', {}, isAdmin ? 'Settings' : 'Profile')),
-    h(
-      'div',
-      { class: 'settings-layout' },
-      tabs.length > 1
-        ? h('nav', { class: 'settings-tabs', 'aria-label': 'Settings sections' }, tabs.map((t) => h('a', { href: `#/settings/${t.id}`, class: 'settings-tab', 'aria-current': t.id === tab.id ? 'page' : null }, icon(t.icon, { size: 18 }), h('span', {}, t.label))))
-        : null,
-      content,
-    ),
-  );
-  // On phones the sections are a chip row: keep the chosen chip in view (the row is rebuilt on every tab change).
-  // The view is put on the page once the section has rendered, so the scroll waits for the frame after that.
-  const showChip = () => {
-    const cur = el.querySelector('.settings-tab[aria-current="page"]');
-    const nav = cur?.parentElement;
-    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
-    const c = cur.getBoundingClientRect();
-    const n = nav.getBoundingClientRect();
-    nav.scrollLeft += c.left - n.left - (n.width - c.width) / 2;
-  };
-  return Promise.resolve(RENDERERS[tab.id](content)).then((result) => {
-    requestAnimationFrame(showChip);
-    return result;
-  });
+  if (redirect) {
+    navigate('#/settings', { replace: true }); // this draw is dropped: the plain address draws the page
+    return { tabId: tab.id };
+  }
+  try {
+    if (TAB[tab.id]) return { tabId: tab.id, data: await TAB[tab.id].loadTab() };
+    const el = h('div', { class: 'settings-content' });
+    const leave = await OLD[tab.id](el);
+    return { tabId: tab.id, hosted: { el, leave: typeof leave === 'function' ? leave : null } };
+  } catch (err) {
+    if (isModuleMismatch(err)) throw err; // two versions of Atomix's files: the router's recovery reloads them
+    return { tabId: tab.id, problem: problemOf(err, tab.id) };
+  }
+}
+
+export function Screen({ data }) {
+  // Who may see which tab is decided on every draw: a profile turned Kids, or Live TV coming and going, shows at once.
+  const admin = useAppState(() => canAdmin());
+  const kids = useAppState(() => isKidsProfile());
+  const live = useAppState(() => liveAllowed());
+  const tabs = visibleTabs({ admin, kids, live });
+  const shown = tabs.some((t) => t.id === data.tabId);
+  useLayoutEffect(() => {
+    if (!shown) navigate('#/settings', { replace: true });
+  }, [shown]);
+  const nav = useRef(null);
+  useChipInView(nav);
+  const cls = `settings-content${data.tabId === 'activity' ? ' activity-view' : ''}`;
+  return [
+    html`<header class="page-head"><h1>${admin ? 'Settings' : 'Profile'}</h1></header>`,
+    html`<div class="settings-layout">
+      ${tabs.length > 1
+        ? html`<nav class="settings-tabs" aria-label="Settings sections" ref=${nav}>
+            ${tabs.map((t) => html`<a key=${t.id} href=${`#/settings/${t.id}`} class="settings-tab" aria-current=${t.id === data.tabId ? 'page' : null}><${Icon} name=${t.icon} size=${18} /><span>${t.label}</span></a>`)}
+          </nav>`
+        : null}
+      ${shown ? html`<${Content} data=${data} cls=${cls} />` : html`<div class=${cls} />`}
+    </div>`,
+  ];
+}
+
+/** The tab's content: the sentence of a failed load, a moved tab's component, or an older tab's nodes. */
+function Content({ data, cls }) {
+  if (data.problem) {
+    const retry = html`<${Button} label="Try again" variant="primary" onClick=${() => refreshView()} />`;
+    return html`<div class=${cls}><${EmptyState} level=${2} title="Couldn't load this page" text=${data.problem} action=${retry} /></div>`;
+  }
+  if (data.hosted) return html`<${Hosted} hosted=${data.hosted} cls=${cls} />`;
+  const moved = TAB[data.tabId];
+  if (moved && 'data' in data) return html`<div class=${cls}><${MovedTab} tab=${moved} id=${data.tabId} first=${data.data} /></div>`;
+  return html`<div class=${cls} />`;
+}
+
+/** An older tab, drawn by load() into a detached element: its nodes go on the page, and its cleanup runs on leaving. */
+function Hosted({ hosted, cls }) {
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    box.current.append(...hosted.el.childNodes);
+    return () => hosted.leave?.();
+  }, []);
+  return html`<div class=${cls} ref=${box} />`;
+}
+
+/** A moved tab with its data; reload() fetches again and redraws in place (a failure says so and keeps what shows). */
+function MovedTab({ tab, id, first }) {
+  const [data, setData] = useState(() => first);
+  const latest = useRef(0);
+  const alive = useRef(true);
+  useLayoutEffect(() => () => (alive.current = false), []);
+  const reload = useCallback(async () => {
+    const n = ++latest.current;
+    try {
+      const next = await tab.loadTab();
+      if (alive.current && n === latest.current) setData(() => next);
+    } catch (err) {
+      if (alive.current && n === latest.current) toast(problemOf(err, id), { type: 'error' });
+    }
+  }, []);
+  return html`<${tab.Tab} data=${data} reload=${reload} />`;
+}
+
+/**
+ * On phones the tabs are a chip row: keep the chosen chip in view. The screen is drawn before the router puts it on
+ * the page (a view transition does that a frame or more later), so this waits, a frame at a time, until the row is on
+ * the page and has a width, then centres the chip once, as the older page did a frame after drawing.
+ */
+function useChipInView(nav) {
+  useLayoutEffect(() => {
+    let frame = 0;
+    let tries = 30;
+    const show = () => {
+      const row = nav.current;
+      const cur = row?.querySelector('.settings-tab[aria-current="page"]');
+      if (!cur) return;
+      if (!row.isConnected || !row.clientWidth) {
+        if (--tries > 0) frame = requestAnimationFrame(show);
+        return;
+      }
+      if (row.scrollWidth <= row.clientWidth) return;
+      const c = cur.getBoundingClientRect();
+      const n = row.getBoundingClientRect();
+      row.scrollLeft += c.left - n.left - (n.width - c.width) / 2;
+    };
+    frame = requestAnimationFrame(show);
+    return () => cancelAnimationFrame(frame);
+  }, []);
 }
