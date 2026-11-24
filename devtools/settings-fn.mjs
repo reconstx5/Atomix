@@ -1439,7 +1439,9 @@ for (const theme of desktop('fail')) {
           await sleep(25);
           if ((await mainText(page)).includes("Can't reach the Atomix server")) after = Date.now() - t0;
         }
-        ok(name, after !== null && after >= 350, after === null ? 'never said' : `said ${after} ms after the failure`);
+        // The page waits 400 ms; measured from Node it reads 360-410 ms. Anything under 250 ms means it did not wait
+        // (without the wait it said it in about 30 ms).
+        ok(name, after !== null && after >= 250, after === null ? 'never said' : `said ${after} ms after the failure`);
         await off();
       } catch (e) {
         ok(name, false, `did not run: ${String(e.message || e).split('\n')[0]}`);
