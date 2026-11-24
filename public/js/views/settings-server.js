@@ -3,7 +3,7 @@
 // and the household's Home screen under it.
 // The form's values live in one object, seeded once from the saved settings and kept as the person types, flips and
 // picks: no redraw, answer or poll writes to a field, and a save leaves what is in the fields as it is.
-import { html, useState, useRef, useCallback, useEffect, useLayoutEffect, useAppState } from '../ui.js';
+import { html, useState, useRef, useCallback, useLayoutEffect, useAppState } from '../ui.js';
 import { Button, EmptyState, Icon } from '../ui/basics.js';
 import { Field, Toggle, Select, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
@@ -14,7 +14,7 @@ import {
   asObject, serverEncoders, asWebApps, castAnswer, castDeviceLine, hwLabel, serverPayload, serverValues,
   RATING_COUNTRIES, HW_ACCEL, PRESETS, SOFTWARE_HEIGHTS, PICKER_IDLE, QUALITIES, DOWNLOAD_QUALITIES,
 } from '../settings-rules.js';
-import { save, useLatest } from './settings-save.js';
+import { save, useLatest, firstRead, useFirstRead } from './settings-save.js';
 import { HttpsCard } from './settings-https.js';
 import { DownloadAppsCard } from './settings-arr.js';
 import { LastfmFields } from './settings-music.js';
@@ -23,14 +23,28 @@ import { HouseholdHome } from './settings-home.js';
 /**
  * The settings, the dashboard (for the encoders) and the cast devices (a failure is null: the address hint does
  * without), then the web apps, in today's order. Everything the tab draws without a guard is checked here.
+ * In between, the first reads of the three cards that load themselves (the devices list, Secure address, Download
+ * apps) start, in that order, as before the move, and are not waited for: a card whose answer came before the web
+ * apps' is drawn with the page, a slower one fills in when its answer comes. The tab never calls reload(); were
+ * loadTab() run again, the cards already drawn would keep what they show (they read `first` once, when first drawn).
  */
 export async function loadTab() {
   const [s, dash, castInfo] = await Promise.all([api.get('/api/admin/settings'), api.get('/api/admin/dashboard'), api.get('/api/cast/devices').catch(() => null)]);
   asObject(s);
   serverEncoders(dash);
+  const first = {
+    cast: firstRead(castDevices()),
+    https: firstRead(api.get('/api/admin/https')),
+    arr: firstRead(api.get('/api/admin/arr')),
+  };
   const apps = asWebApps(await api.get('/api/admin/web-apps'));
-  return { s, dash, castInfo, apps };
+  return { s, dash, castInfo, apps, first };
 }
+
+/** The cast devices list's question: a failure is `{ error }` (its message is shown in the list). */
+const castDevices = (refresh = false) => api.get(`/api/cast/devices${refresh ? '?refresh=1' : ''}`).catch((err) => ({ error: err.message }));
+/** The line read out with a devices list (castAnswer's); null: the line stays as it is. */
+const summaryOf = (shown) => (shown?.devices ? (shown.devices.length ? `${shown.devices.length} ${shown.devices.length === 1 ? 'device' : 'devices'} found` : 'No devices found') : null);
 
 /**
  * The form's inputs: `field(key)` gives an input its ref (it is filled once, from `seed`, when first drawn) and the
@@ -58,31 +72,33 @@ function useFields(seed, values) {
 }
 
 /**
- * The cast devices list: "Looking for devices…", then the devices, or why there are none. look(refresh) asks again
- * (refresh: the network is searched again); an answer after a later look, or after leaving, is dropped.
+ * The cast devices list: "Looking for devices…", then the devices, or why there are none. The first answer is the one
+ * loadTab() asked for (`first`); look(refresh) asks again (refresh: the network is searched again). An answer after a
+ * later look, or after leaving, is dropped.
  */
-function useCastDevices() {
-  const [list, setList] = useState({ looking: true });
-  const [summary, setSummary] = useState('');
+function useCastDevices(first) {
+  const [list, setList] = useState(() => (first.settled ? castAnswer(first.settled.value) : { looking: true }));
+  const [summary, setSummary] = useState(() => (first.settled && summaryOf(castAnswer(first.settled.value))) || '');
   const ask = useLatest();
+  const show = (r) => {
+    const shown = castAnswer(r);
+    setList(shown);
+    const said = summaryOf(shown);
+    if (said) setSummary(said);
+  };
   const look = useCallback(async (refresh = false) => {
     const current = ask();
     if (!current()) return; // the tab has gone: ask nothing
     setList({ looking: true });
-    const r = await api.get(`/api/cast/devices${refresh ? '?refresh=1' : ''}`).catch((err) => ({ error: err.message }));
-    if (!current()) return;
-    const shown = castAnswer(r);
-    setList(shown);
-    if (shown?.devices) setSummary(shown.devices.length ? `${shown.devices.length} ${shown.devices.length === 1 ? 'device' : 'devices'} found` : 'No devices found');
+    const r = await castDevices(refresh);
+    if (current()) show(r);
   }, []);
-  useEffect(() => {
-    look();
-  }, []);
+  useFirstRead(first, ask, (settled) => show(settled.value));
   return { list, summary, look };
 }
 
 export function Tab({ data }) {
-  const { s, dash, castInfo, apps } = data;
+  const { s, dash, castInfo, apps, first } = data;
   const encoders = dash.tools.encoders;
   const themes = useAppState(() => state.themes);
   const [seed] = useState(() => serverValues(s, themes.map((t) => t.id)));
@@ -91,7 +107,7 @@ export function Tab({ data }) {
   const pick = (key) => (v) => {
     values[key] = v;
   };
-  const cast = useCastDevices();
+  const cast = useCastDevices(first.cast);
 
   async function submit(e) {
     e.preventDefault();
@@ -171,7 +187,7 @@ export function Tab({ data }) {
           <//>
         </div>
       <//>
-      <${HttpsCard} />
+      <${HttpsCard} first=${first.https} />
       <${Panel} title="Metadata">
         <div class="form-grid">
           <${Field} label="TMDB API key" hint='Get a free key at themoviedb.org → Settings → API (either the "API Key" or the "Read Access Token" works).'>
@@ -252,7 +268,7 @@ export function Tab({ data }) {
           <${Field} label="Space per device (GB)"><input name="downloadDeviceGb" type="number" min="1" max="500" class="input-year" ...${field('downloadDeviceGb')} /><//>
         </div>
       <//>
-      <${DownloadAppsCard} settings=${s} />
+      <${DownloadAppsCard} settings=${s} first=${first.arr} />
       <${LastfmFields} field=${field} />
       <div class="actions sticky-actions"><${Button} label="Save settings" type="submit" variant="primary" icon="check" /></div>
     </form>`,

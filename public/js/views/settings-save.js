@@ -1,6 +1,7 @@
 // What the Settings tabs share: save() (a change, then "Saved" or what went wrong, as a toast); useLatest(), the
 // guard a card that fetches for itself uses so that an answer arriving after the card has gone, or after a later
-// question, is dropped; and focusRowAction(), where focus goes after a list row is deleted.
+// question, is dropped; firstRead() and useFirstRead(), a card's first read started by its tab's loadTab(); and
+// focusRowAction(), where focus goes after a list row is deleted.
 import { useRef, useCallback, useLayoutEffect } from '../ui.js';
 import { toast } from '../components.js';
 
@@ -24,6 +25,36 @@ export function focusRowAction(list, items, id, fallback) {
   const row = id == null ? null : list?.children[items.findIndex((x) => x.id === id)];
   const shown = (el) => el && [...el.querySelectorAll('button')].find((b) => b.getClientRects().length > 0);
   (shown(row?.querySelector('.row-actions')) || shown(fallback))?.focus();
+}
+
+/**
+ * A card's first read, started by its tab's loadTab() and not waited for (where the page before the move started it,
+ * so the page normally arrives with the card drawn). `settled` is `{ value }` or `{ error }` as soon as the answer is
+ * in; `done` resolves then and never rejects, so a failure is never unhandled, whether or not a card ever attaches.
+ */
+export function firstRead(promise) {
+  const read = { settled: null };
+  read.done = promise.then(
+    (value) => {
+      read.settled = { value };
+    },
+    (error) => {
+      read.settled = { error };
+    },
+  );
+  return read;
+}
+
+/**
+ * A card attaches to its first read (a firstRead()) at its first draw: when it was already in, the card drew it then
+ * and nothing more is done; else `show(settled)` once it comes, unless the card has asked again (ask()) or gone.
+ */
+export function useFirstRead(first, ask, show) {
+  useLayoutEffect(() => {
+    if (first.settled) return;
+    const current = ask();
+    first.done.then(() => current() && show(first.settled));
+  }, []);
 }
 
 /**

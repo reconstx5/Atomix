@@ -9,7 +9,7 @@ import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
 import { state } from '../app.js';
-import { useLatest } from './settings-save.js';
+import { useLatest, useFirstRead } from './settings-save.js';
 
 const MODES = [
   ['tailscale', 'Use Tailscale (recommended)'],
@@ -47,12 +47,22 @@ const styleAfterInputmode = (el) => {
 
 const Steps = ({ items }) => html`<ol class="https-steps">${items.map((t) => html`<li>${t}</li>`)}</ol>`;
 
-export function HttpsCard() {
+const isAnswer = (a) => a !== null && typeof a === 'object' && !Array.isArray(a);
+/** What the card shows for its first read when that is already in as it is first drawn (see `first` below). */
+const firstShown = (settled) => {
+  if (settled?.error) return { view: null, error: settled.error.message, busy: null };
+  if (settled && isAnswer(settled.value)) return { view: { st: settled.value, poll: false }, error: null, busy: Boolean(settled.value.busy) };
+  return { view: null, error: null, busy: null };
+};
+
+/** `first`: the card's first read (a firstRead() that the Server tab's loadTab() started). */
+export function HttpsCard({ first }) {
   // The latest answer, and whether it came from a look while starting (`poll`); a failed look's message replaces the
   // card's body. `busy` is null until the card first says (no aria-busy before then), as today.
-  const [view, setView] = useState(null);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(null);
+  const [start] = useState(() => firstShown(first.settled));
+  const [view, setView] = useState(start.view);
+  const [error, setError] = useState(start.error);
+  const [busy, setBusy] = useState(start.busy);
   const [focus, setFocus] = useState(null);
   const body = useRef(null);
   const port = useRef(null);
@@ -62,26 +72,27 @@ export function HttpsCard() {
   const ask = useLatest();
   const st = view?.st;
 
-  async function load(poll = false) {
-    const current = ask();
-    let answer;
-    try {
-      answer = await api.get('/api/admin/https');
-    } catch (err) {
-      if (current()) setError(err.message);
-      return;
-    }
-    if (!current()) return;
+  /** Show a look's answer (`{ value }` or `{ error }`). */
+  function show(settled, poll = false) {
+    if (settled.error) return setError(settled.error.message);
+    const answer = settled.value;
     // An answer that isn't one: what is shown stays (and "Starting…" goes).
-    if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) return setBusy((b) => (b ? false : b));
+    if (!isAnswer(answer)) return setBusy((b) => (b ? false : b));
     if (state.status) state.status.secureUrl = answer.listening ? answer.secureUrl : null;
     setError(null);
     setView({ st: answer, poll });
     setBusy(Boolean(answer.busy));
   }
-  useEffect(() => {
-    load();
+  async function load(poll = false) {
+    const current = ask();
+    const settled = await api.get('/api/admin/https').then((value) => ({ value }), (error) => ({ error }));
+    if (current()) show(settled, poll);
+  }
+  // The first answer: drawn with the card when it was already in (the address it gives is noted now), else when it comes.
+  useLayoutEffect(() => {
+    if (start.view && state.status) state.status.secureUrl = start.view.st.listening ? start.view.st.secureUrl : null;
   }, []);
+  useFirstRead(first, ask, (settled) => show(settled));
   // Still starting (Atomix just started, or another admin chose a mode): look again shortly, while the card is shown.
   useEffect(() => {
     if (!view?.st.busy) return;

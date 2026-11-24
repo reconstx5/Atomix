@@ -921,6 +921,81 @@ for (const theme of desktop('server')) {
     ok('… and stops asking when the page is left', httpsAsks() === h2, `${httpsAsks() - h2} more`);
     await offH();
 
+    // The cards arrive with the page, as before: their first reads start before the web apps are asked for and are not
+    // waited for. Here the three card requests are answered first (the cast devices twice: the address hint, then the
+    // list) and /api/admin/web-apps only then; the first frame that shows the Server form (watched with
+    // requestAnimationFrame from before the move) already has the HTTPS card's body, the devices and the webhook address.
+    const cardPaths = ['/api/cast/devices', '/api/admin/https', '/api/admin/arr'];
+    const firstFrame = async ({ hold = null, leave = false } = {}) => {
+      await load(page, '#/settings/profile');
+      const got = { '/api/cast/devices': 0, '/api/admin/https': 0, '/api/admin/arr': 0 };
+      let release;
+      const answered = new Promise((r) => (release = r));
+      const offs = [];
+      for (const p of cardPaths) {
+        offs.push(await override(page, p, async (route) => {
+          if (hold?.path === p) await hold.until;
+          await (hold?.path === p && hold.answer ? hold.answer(route) : route.fallback());
+          got[p]++;
+          if (got['/api/cast/devices'] >= 2 && got['/api/admin/https'] && got['/api/admin/arr']) release();
+        }));
+      }
+      offs.push(await override(page, '/api/admin/web-apps', async (route) => {
+        if (leave) await hold.until; // the page is left before it shows
+        else await Promise.race([answered, sleep(hold ? 0 : 3000)]);
+        await sleep(hold ? 0 : 300);
+        return route.fallback();
+      }));
+      await page.evaluate(() => {
+        window.__firstFrame = null;
+        const look = () => {
+          const card = document.querySelector('main .https-card');
+          if (!card) return requestAnimationFrame(look);
+          const text = (sel) => document.querySelector(sel)?.innerText.trim() || '';
+          window.__firstFrame = { https: card.querySelector('.stack')?.children.length || 0, devices: text('main .cast-devices'), webhook: text('main .arr-address') };
+        };
+        requestAnimationFrame(look);
+      });
+      if (leave) {
+        await page.evaluate(() => { location.hash = '/settings/server'; });
+        await sleep(200);
+        await hashTo(page, '#/search');
+      } else await hashTo(page, '#/settings/server');
+      const frame = await page.evaluate(() => window.__firstFrame);
+      return { frame, done: async () => { for (const off of offs) await off(); } };
+    };
+    {
+      const { frame, done } = await firstFrame();
+      ok('the cards\' answers in before the web apps: the first frame of the Server page has the HTTPS card\'s body, the devices (not "Looking for devices…") and the webhook address',
+        frame && frame.https > 0 && /Lounge TV/.test(frame.devices) && !/Looking for devices…/.test(frame.devices) && /\/api\/hooks\/arr\?key=made-up-webhook-key-0001$/.test(frame.webhook), JSON.stringify(frame));
+      await done();
+    }
+    {
+      // A slow card does not hold the page: the HTTPS answer held 2 s; the page shows first, the card fills in after.
+      let open;
+      const gate = new Promise((r) => (open = r));
+      const { frame, done } = await firstFrame({ hold: { path: '/api/admin/https', until: gate } });
+      open();
+      const filled = await until(page, () => /Secure address:|This page isn’t secure/.test(document.querySelector('main .https-card')?.innerText || ''), null, 4000);
+      ok('a slow HTTPS answer does not hold the page (the form shows before it, the card fills in when it comes)', frame && frame.https === 0 && /Lounge TV/.test(frame.devices) && filled, `${JSON.stringify(frame)} filled ${filled}`);
+      await done();
+    }
+    {
+      // Left before the page shows, with the HTTPS card's first read failing after that: nothing in the console.
+      const e0 = s.errors.length;
+      let open;
+      const gate = new Promise((r) => (open = r));
+      const { done } = await firstFrame({ hold: { path: '/api/admin/https', until: gate, answer: (route) => json(route, { error: 'The database is busy.' }, 500) }, leave: true });
+      const n = await toastCount(page);
+      open();
+      await sleep(800);
+      forgiveNoise(s, e0);
+      const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
+      const toasts = (await toastCount(page)) - n;
+      ok('left before the page shows, the HTTPS card\'s first read then failing: still on Search, no toast, nothing in the console', (await hashNow(page)) === '#/search' && !toasts && !errs.length, `${await hashNow(page)} toasts ${toasts}, errors: ${errs.join(' | ') || 'none'}`);
+      await done();
+    }
+
     // The cards that load themselves shrug off a failed or odd answer: the form is drawn and nothing reaches the console.
     const odd = [
       ['/api/cast/devices', '500', ANSWERS[500][0], 'The database is busy.'],

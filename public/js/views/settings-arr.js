@@ -1,12 +1,12 @@
 // Settings → Server → Download apps (v0.28): the webhook address Sonarr, Radarr, Lidarr and Readarr call when a
 // download lands (Atomix scans that library at once), and the request page "Request it" on Search opens.
 // Its own card: it loads its address and saves as you go, like the secure address card.
-import { html, useState, useRef, useEffect, useLayoutEffect } from '../ui.js';
+import { html, useState, useRef, useLayoutEffect } from '../ui.js';
 import { Button } from '../ui/basics.js';
 import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
-import { useLatest } from './settings-save.js';
+import { useLatest, useFirstRead } from './settings-save.js';
 
 /** Copy `text`; without the clipboard, select it in `target` instead (an element taken before the wait). */
 async function copy(text, target) {
@@ -22,23 +22,26 @@ async function copy(text, target) {
 }
 
 const hookAddress = (key) => `${location.origin}/api/hooks/arr?key=${key}`;
+/** The address line for the first read's answer: the address, or what went wrong; null for an answer that isn't one. */
+const addressOf = (settled) => (settled.error ? settled.error.message : settled.value !== null && typeof settled.value === 'object' ? hookAddress(settled.value.key) : null);
 
-/** `settings`: the saved server settings (the request address goes in its field once). */
-export function DownloadAppsCard({ settings }) {
-  const [address, setAddress] = useState('…');
+/**
+ * `settings`: the saved server settings (the request address goes in its field once). `first`: the card's first read
+ * (a firstRead() that the Server tab's loadTab() started); drawn with the card when it is already in, else when it
+ * comes. An answer that isn't one leaves "…".
+ */
+export function DownloadAppsCard({ settings, first }) {
+  const [address, setAddress] = useState(() => (first.settled && addressOf(first.settled)) || '…');
   const code = useRef(null);
   const request = useRef(null);
   const ask = useLatest();
   useLayoutEffect(() => {
     request.current.value = settings.requestUrl || '';
   }, []);
-  useEffect(() => {
-    const current = ask();
-    api.get('/api/admin/arr').then(
-      (r) => current() && r !== null && typeof r === 'object' && setAddress(hookAddress(r.key)), // an answer that isn't one leaves "…"
-      (err) => current() && setAddress(err.message),
-    );
-  }, []);
+  useFirstRead(first, ask, (settled) => {
+    const line = addressOf(settled);
+    if (line !== null) setAddress(line);
+  });
   async function saveRequest() {
     const field = request.current; // taken before the request: the card may have gone by the time the answer comes
     try {
