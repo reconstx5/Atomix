@@ -3,7 +3,7 @@
 // own home certificate (each phone installs it once), or off. The plain address is never affected.
 // A card that loads and saves on its own: while the secure address is starting it asks again every 2 seconds, and
 // stops when it has started or the card has gone. A look while it is starting never writes over a typed port.
-import { html, useState, useRef, useCallback, useEffect, useLayoutEffect } from '../ui.js';
+import { html, useState, useRef, useEffect, useLayoutEffect } from '../ui.js';
 import { Button, Icon } from '../ui/basics.js';
 import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
@@ -29,21 +29,6 @@ async function copy(text, target) {
     getSelection().addRange(range);
   }
 }
-
-// Preact sets a style through style.cssText, which Chrome writes into the markup only when it is read, so the style
-// attribute would come last; today's h() wrote it with setAttribute, in its place after inputmode. Put it back there
-// once, when the port field is first drawn (Preact keeps comparing with its own props, not with the attributes).
-const styleAfterInputmode = (el) => {
-  if (!el || el.__styled) return;
-  el.__styled = true;
-  const attrs = [...el.attributes].map((a) => [a.name, a.value]);
-  const style = attrs.find(([n]) => n === 'style');
-  const rest = attrs.filter(([n]) => n !== 'style');
-  const at = rest.findIndex(([n]) => n === 'inputmode') + 1;
-  if (!style || !at) return;
-  for (const [n] of attrs) el.removeAttribute(n);
-  for (const [n, v] of [...rest.slice(0, at), style, ...rest.slice(at)]) el.setAttribute(n, v);
-};
 
 const Steps = ({ items }) => html`<ol class="https-steps">${items.map((t) => html`<li>${t}</li>`)}</ol>`;
 
@@ -137,10 +122,6 @@ export function HttpsCard({ first }) {
       savePort();
     }
   };
-  const portRef = useCallback((el) => {
-    port.current = el;
-    styleAfterInputmode(el);
-  }, []);
   const choose = (v) => st?.mode !== v && send({ httpsMode: v }, v);
   // After a refusal (Tailscale not signed in, the admin command not run yet): ask again with the same mode.
   const tryAgain = () => send({ httpsMode: st.mode }, 'retry');
@@ -167,7 +148,7 @@ export function HttpsCard({ first }) {
       st.sentence && st.mode !== 'off' ? html`<div><${Button} label="Try again" variant="secondary" onClick=${tryAgain} attrs=${{ 'data-retry': '' }} /></div>` : null,
       html`<div class="https-line">
         <${Field} label="HTTPS port" hint=${st.portFixed ? 'Set by ATOMIX_HTTPS_PORT where Atomix is started.' : 'Phones add it to the address. The plain address keeps its own port.'}>
-          <input type="number" name="httpsPort" min="1" max="65535" step="1" class="input-year" inputmode="numeric" style="width: 11ch; max-width: none" readOnly=${Boolean(st.portFixed)} ref=${portRef} onKeyDown=${portKey} />
+          <input type="number" name="httpsPort" min="1" max="65535" step="1" class="input-year" inputmode="numeric" style="width: 11ch; max-width: none" readOnly=${Boolean(st.portFixed)} ref=${port} onKeyDown=${portKey} />
         <//>
         ${st.portFixed ? null : html`<${Button} label="Save port" variant="ghost" onClick=${savePort} />`}
       </div>`,

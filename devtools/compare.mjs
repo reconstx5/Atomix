@@ -107,9 +107,14 @@ if (mode === 'capture' && SETTINGS) {
   };
   // Whether a picture had finished loading when the page was read (loaded, is-instant) is timing, not markup.
   const settle = (t) => t.replace(/class="art art-(\w+)[^"]*"/g, 'class="art art-$1"');
+  // SETTINGS=1: the order of a tag's attributes is not compared (nobody can see it; Preact writes a style last, h()
+  // wrote it in its place). Each tag's attributes are sorted on both sides; their names and values still must match.
+  const ATTR = /\s+[^\s"'>/=]+(?:="[^"]*")?/g;
+  const sortAttrs = (t) => t.replace(/<([a-zA-Z][\w:-]*)((?:\s+[^\s"'>/=]+(?:="[^"]*")?)+)(\s*\/?)>/g, (m, tag, attrs, end) => `<${tag}${attrs.match(ATTR).map((s) => ` ${s.trim()}`).sort().join('')}${end}>`);
+  const markup = (t) => (SETTINGS ? sortAttrs(settle(t)) : settle(t));
   for (const f of fs.readdirSync(a).filter((f) => f.endsWith('.html'))) {
-    const x = settle(fs.readFileSync(path.join(a, f), 'utf8'));
-    const y = settle(fs.existsSync(path.join(b, f)) ? fs.readFileSync(path.join(b, f), 'utf8') : '');
+    const x = markup(fs.readFileSync(path.join(a, f), 'utf8'));
+    const y = markup(fs.existsSync(path.join(b, f)) ? fs.readFileSync(path.join(b, f), 'utf8') : '');
     if (x !== y) {
       bad++;
       console.log(`MARKUP DIFFERS ${f}`);
