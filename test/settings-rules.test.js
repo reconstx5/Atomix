@@ -5,7 +5,7 @@ import {
   TABS, visibleTabs, pickTab, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
   loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
-  scanLine, asDashboard, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
+  scanLine, asDashboard, asLibraries, asCollections, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
 } from '../public/js/settings-rules.js';
 
 // The tabs pass timeAgo; here a stand-in that shows what it was given.
@@ -258,6 +258,47 @@ test('a Dashboard answer missing what the tab draws is a load problem, not a cra
   bad.push([{ ...goodDashboard(), nextRecordings: [null] }, goodTasks()]);
   bad.push([{ ...goodDashboard(), servers: {} }, goodTasks()]);
   for (const [d, tasks] of bad) assert.throws(() => asDashboard(d, tasks), LoadProblem, JSON.stringify([d, tasks]).slice(0, 120));
+});
+
+// ---- Libraries ----
+// As src/api sends them: serializeLibrary (paths always a list, also on a remote library) and serializeServer.
+const goodLibs = () => [
+  { id: 1, name: 'Films', type: 'movies', paths: ['D:\\Films'], lastScan: 5, count: 3, serverId: null, serverName: null, remoteId: null, options: { previews: true }, recordings: false },
+  { id: 5, name: 'Lake films', type: 'movies', paths: [], lastScan: null, count: 0, serverId: 9401, serverName: 'Lake', remoteId: 'x', options: {}, recordings: false },
+];
+const goodServers = () => [
+  { id: 9401, kind: 'jellyfin', name: 'Lake', url: 'https://lake.example', username: 'sam', status: 'ok', statusDetail: null, lastSync: null, libraries: [{ id: 5, name: 'Lake films', type: 'movies', remoteId: 'x', gone: false }] },
+  { id: 9402, kind: 'plex', name: 'Cabin', url: 'https://cabin.example', username: null, status: 'unreachable', statusDetail: 'down', lastSync: 7, libraries: [], relay: true },
+];
+test('the Libraries tab\'s answers with what it draws come back as they are', () => {
+  const libs = goodLibs();
+  const servers = goodServers();
+  assert.deepEqual(asLibraries(libs, servers), { libs, servers });
+  assert.equal(asLibraries(libs, servers).libs, libs);
+  assert.deepEqual(asLibraries([], []), { libs: [], servers: [] });
+  const remoteOnly = [{ ...goodLibs()[1], paths: undefined }]; // a remote library's paths are never drawn
+  assert.equal(asLibraries(remoteOnly, servers).libs, remoteOnly);
+  const cols = [{ id: 9501, name: 'Saga', manual: false, hidden: false, owned: 2, total: 3 }];
+  assert.equal(asCollections(cols), cols);
+  assert.deepEqual(asCollections([]), []);
+});
+test('a Libraries answer missing what the tab draws is a load problem, not a crash', () => {
+  const bad = [
+    [null, goodServers()],
+    [goodLibs(), null],
+    ['', goodServers()],
+    [goodLibs(), {}],
+    [[null], goodServers()],
+    [[{ ...goodLibs()[0], paths: undefined }], goodServers()],
+    [[{ ...goodLibs()[0], paths: 'D:\\Films' }], goodServers()],
+    [goodLibs(), [null]],
+    [goodLibs(), [{ id: 9401, name: 'Lake' }]],
+    [goodLibs(), [{ ...goodServers()[0], url: null }]],
+    [goodLibs(), [{ ...goodServers()[0], libraries: null }]],
+    [goodLibs(), [{ ...goodServers()[0], libraries: [null] }]],
+  ];
+  for (const [libs, servers] of bad) assert.throws(() => asLibraries(libs, servers), LoadProblem, JSON.stringify([libs, servers]).slice(0, 120));
+  for (const cols of [null, undefined, '', {}, [null], ['Saga']]) assert.throws(() => asCollections(cols), LoadProblem, JSON.stringify(cols));
 });
 
 // ---- Plugins ----

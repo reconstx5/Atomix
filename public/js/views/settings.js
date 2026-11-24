@@ -14,6 +14,7 @@ import * as householdTab from './settings-household.js';
 import * as usersTab from './settings-users.js';
 import * as liveTab from './settings-live.js';
 import * as dashboardTab from './settings-dashboard.js';
+import * as librariesTab from './settings-libraries.js';
 import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
 
 /**
@@ -24,6 +25,7 @@ export const TAB = {
   profile: { loadTab: profileTab.loadTab, Tab: profileTab.Tab },
   profiles: { loadTab: householdTab.loadTab, Tab: householdTab.Tab },
   dashboard: { loadTab: dashboardTab.loadTab, Tab: dashboardTab.Tab },
+  libraries: { loadTab: librariesTab.loadTab, Tab: librariesTab.Tab },
   users: { loadTab: usersTab.loadTab, Tab: usersTab.Tab },
   live: { loadTab: liveTab.loadTab, Tab: liveTab.Tab },
 };

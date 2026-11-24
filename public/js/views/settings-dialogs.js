@@ -3,7 +3,7 @@
 import { api } from '../api.js';
 import { h, icon, clear } from '../dom.js';
 import { button, toast, openDialog, field, toggle, spinner, avatar, AVATAR_NAMES, rovingRadios, TOASTS } from '../components.js';
-import { state, applyTheme, refreshView, canAdmin, renderNav } from '../app.js';
+import { state, applyTheme, canAdmin, renderNav } from '../app.js';
 import { KIDS_LEVELS, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
 
 /** Checkboxes for picking libraries; returns { el, value() } where value() is null for "all". */
@@ -579,16 +579,16 @@ export async function reconnectDialog(server) {
   });
 }
 
+/** Rename a collection. Resolves with the dialog's answer ('ok' once saved): the caller reads the list again then. */
 export function renameCollection(c) {
   const name = h('input', { type: 'text', name: 'name', value: c.name, maxlength: '80', required: true, 'data-autofocus': true });
-  openDialog({
+  return openDialog({
     title: 'Rename collection',
     body: field('Name', name),
     actions: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', variant: 'primary' }],
     onSubmit: async () => {
       await api.patch(`/api/collections/${c.id}`, { name: name.value });
       TOASTS.saved('Collection');
-      refreshView();
     },
   });
 }

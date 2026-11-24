@@ -4,179 +4,18 @@
 import { api } from '../api.js';
 import { addDeviceDialog } from '../cast.js';
 import { h, icon, clear, timeAgo } from '../dom.js';
-import { button, toast, confirmDialog, field, toggle, moreButton, emptyState, TOASTS } from '../components.js';
+import { button, toast, confirmDialog, field, toggle, emptyState } from '../components.js';
 import { lastfmFields } from './settings-music.js';
 import { httpsCard } from './settings-https.js';
 import { downloadAppsCard } from './settings-arr.js';
 import { householdHomeSection } from './settings-home.js';
 import { activityTab } from './settings-activity.js';
 import { save } from './settings-save.js';
-import { LIBRARY_ICON, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
-import { select, libraryDialog, connectServerDialog, chooseLibrariesDialog, reconnectDialog, renameCollection, collectionDialog } from './settings-dialogs.js';
+import { select } from './settings-dialogs.js';
 import { state, applyTheme, refreshLibraries, refreshView } from '../app.js';
 
 function section(title, ...children) {
   return h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, children);
-}
-
-// ---------------- Libraries ----------------
-// ---------------- Connected servers (admins) ----------------
-const kindName = (k) => SERVER_KINDS.find(([id]) => id === k)?.[1] || k;
-
-/** "Synced 2 h ago", "Sign in again", "Can't reach <name>" — one line for a server's state. */
-function serverState(s) {
-  if (s.status === 'unauthorized') return { text: 'Sign in again', bad: true };
-  if (s.status === 'unreachable') return { text: `Can't reach ${s.name}`, bad: true };
-  return { text: s.lastSync ? `Synced ${timeAgo(s.lastSync)}` : 'Not synced yet', bad: false };
-}
-
-function serversPanel(servers) {
-  const rows = servers.map((s) => {
-    const st = serverState(s);
-    const address = s.url.replace(/^https?:\/\//, '');
-    const gone = s.libraries.filter((l) => l.gone);
-    return h(
-      'div',
-      { class: 'server-row', 'data-id': s.id },
-      icon('server', { size: 28 }),
-      h(
-        'div',
-        { class: 'server-info' },
-        h('h3', {}, s.name),
-        h('p', { class: 'muted' }, `${kindName(s.kind)} · ${address} · ${s.libraries.length ? s.libraries.map((l) => l.name).join(', ') : 'no libraries added'}${s.relay ? ' · via Plex relay (slow)' : ''}`),
-        h('p', { class: `server-state${st.bad ? ' bad' : ''}` }, st.bad ? icon('info', { size: 16 }) : null, st.text, gone.length ? ` · No longer on ${s.name}: ${gone.map((l) => l.name).join(', ')}` : ''),
-      ),
-      h(
-        'div',
-        { class: 'actions' },
-        s.status === 'unauthorized'
-          ? button('Sign in again', { icon: 'lock', variant: 'primary', onClick: async () => { if ((await reconnectDialog(s)) === 'ok') refreshView(); } })
-          : button('Sync now', { icon: 'refresh', onClick: async () => (await api.post(`/api/servers/${s.id}/sync`, {}), toast(`Syncing ${s.name}…`)) }),
-        button('Libraries…', { icon: 'grid', variant: 'ghost', onClick: async () => { if ((await chooseLibrariesDialog(s)) === 'ok') { await refreshLibraries(); refreshView(); } } }),
-        button('Remove', {
-          icon: 'trash',
-          variant: 'ghost danger',
-          onClick: async () => {
-            if (await confirmDialog(`Remove ${s.name}?`, 'Its libraries leave Atomix, with everyone’s watch history for them. Nothing changes on that server.', { confirm: 'Remove', danger: true })) {
-              await api.del(`/api/servers/${s.id}`);
-              await refreshLibraries();
-              refreshView();
-            }
-          },
-        }),
-      ),
-    );
-  });
-  return h(
-    'section',
-    { class: 'panel servers-panel' },
-    h('div', { class: 'panel-head' }, h('div', {}, h('h2', {}, 'Connected servers'), h('p', { class: 'muted' }, 'A Jellyfin, Emby, Plex or Atomix server you already run. Its libraries appear beside your own and play through this Atomix.')), button('Connect a server…', { icon: 'plus', variant: 'primary', onClick: async () => { if ((await connectServerDialog()) === 'ok') { await refreshLibraries(); refreshView(); } } })),
-    rows.length ? h('div', { class: 'server-list' }, rows) : emptyState({ title: 'No servers connected', icon: 'cloud', level: 3 }),
-  );
-}
-
-/** "Remove missing titles": count them, ask in the library's own panel, then remove them. */
-async function removeMissing(lib, panel) {
-  if (!panel || panel.querySelector('.library-confirm')) return;
-  const { count } = await api.post(`/api/admin/libraries/${lib.id}/remove-missing`, { dryRun: true });
-  if (!count) return toast('No missing titles in this library');
-  const ask = h('div', { class: 'library-confirm', role: 'group', 'aria-label': 'Remove missing titles' });
-  const done = () => {
-    ask.remove();
-    panel.querySelector('.actions button')?.focus();
-  };
-  const remove = button('Remove', {
-    variant: 'danger',
-    onClick: async () => {
-      remove.disabled = true;
-      const r = await api.post(`/api/admin/libraries/${lib.id}/remove-missing`, {}).catch((err) => (toast(err.message, { type: 'error' }), null));
-      ask.remove();
-      if (r) {
-        toast(r.removed === 1 ? 'Removed 1 title' : `Removed ${r.removed} titles`);
-        await refreshLibraries();
-        refreshView();
-      }
-    },
-  });
-  ask.append(h('p', {}, count === 1 ? 'Remove 1 title whose file is gone?' : `Remove ${count} titles whose files are gone?`), h('div', { class: 'actions' }, remove, button('Cancel', { variant: 'ghost', onClick: done })));
-  panel.append(ask);
-  remove.focus();
-}
-
-async function librariesTab(el) {
-  const panels = new Map();
-  const panelOf = (lib) => panels.get(lib.id);
-  const [libs, servers] = await Promise.all([api.get('/api/libraries'), api.get('/api/servers')]);
-  el.append(
-    h('div', { class: 'panel-head' }, h('p', { class: 'muted' }, 'Point Atomix at folders on this computer or server, or connect a media server you already run. They are scanned automatically.'), button('Add library', { icon: 'plus', variant: 'primary', autofocus: true, onClick: async () => { if ((await libraryDialog()) === 'ok') { await refreshLibraries(); refreshView(); } } })),
-    serversPanel(servers),
-  );
-  if (!libs.length) {
-    el.append(section(null, emptyState({ title: 'No libraries yet', text: 'Add your movie folder first, then your TV folder.', icon: 'film', level: 2 })));
-    return;
-  }
-  const gone = new Set(servers.flatMap((s) => s.libraries.filter((l) => l.gone).map((l) => l.id)));
-  for (const lib of libs) {
-    const caption = lib.serverId
-      ? gone.has(lib.id) ? `No longer on ${lib.serverName} · ${lib.count} ${LIBRARY_NOUN[lib.type] || 'items'} kept` : `On ${lib.serverName} · ${lib.count} ${LIBRARY_NOUN[lib.type] || 'items'} · synced ${timeAgo(lib.lastScan)}`
-      : `${lib.count} ${LIBRARY_NOUN[lib.type] || 'items'} · last scanned ${timeAgo(lib.lastScan)}`;
-    const panel = h(
-        'section',
-        { class: `panel library-panel${lib.serverId ? ' library-remote' : ''}` },
-        h('div', { class: 'library-panel-head' }, icon(lib.serverId ? 'cloud' : LIBRARY_ICON[lib.type] || 'film', { size: 28 }), h('div', {}, h('h2', {}, lib.name), h('p', { class: 'muted' }, caption))),
-        lib.serverId ? null : h('ul', { class: 'plain-list' }, lib.paths.map((p) => h('li', {}, h('code', {}, p)))),
-        h(
-          'div',
-          { class: 'actions' },
-          button(lib.serverId ? 'Sync now' : 'Scan now', { icon: 'refresh', onClick: async () => (await api.post(`/api/libraries/${lib.id}/scan`, {}), (lib.serverId ? TOASTS.syncStarted() : TOASTS.scanStarted())) }),
-          button('Edit', { icon: 'edit', variant: 'ghost', onClick: async () => { if ((await libraryDialog(lib)) === 'ok') { await refreshLibraries(); refreshView(); } } }),
-          lib.serverId ? null : moreButton(lib.name, [{ label: 'Remove missing titles', icon: 'trash', onSelect: () => removeMissing(lib, panelOf(lib)) }]),
-          lib.serverId ? null : button('Delete', {
-            icon: 'trash',
-            variant: 'ghost danger',
-            onClick: async () => {
-              if (await confirmDialog(`Delete ${lib.name}?`, 'This removes it from Atomix (and everyone’s watch history for it). Your files are not touched.', { confirm: 'Delete', danger: true })) {
-                await api.del(`/api/libraries/${lib.id}`);
-                await refreshLibraries();
-                refreshView();
-              }
-            },
-          }),
-        ),
-      );
-    panels.set(lib.id, panel);
-    el.append(panel);
-  }
-  el.append(await collectionsPanel());
-}
-
-// ---------------- Collections (admins) ----------------
-async function collectionsPanel() {
-  const cols = await api.get('/api/collections?all=1');
-  const rows = cols.map((c) =>
-    h(
-      'tr',
-      {},
-      h('td', {}, c.name),
-      h('td', { class: 'muted' }, `${c.owned} of ${c.total}`),
-      h('td', { class: 'muted' }, c.manual ? 'Hand-made' : 'TMDB', c.hidden ? ' · hidden' : ''),
-      h(
-        'td',
-        { class: 'row-actions' },
-        c.manual ? button('Edit', { icon: 'edit', variant: 'ghost', onClick: async () => { if ((await collectionDialog(c)) === 'ok') refreshView(); } }) : null,
-        button('Rename', { icon: 'edit', variant: 'ghost', onClick: () => renameCollection(c) }),
-        c.manual
-          ? button('Delete', { icon: 'trash', variant: 'ghost', onClick: async () => { if (await confirmDialog('Delete this collection?', `“${c.name}” goes; the films stay.`, { confirm: 'Delete', danger: true })) { await api.del(`/api/collections/${c.id}`); refreshView(); } } })
-          : button(c.hidden ? 'Show' : 'Hide', { icon: c.hidden ? 'eye' : 'eyeOff', variant: 'ghost', onClick: async () => { await api.patch(`/api/collections/${c.id}`, { hidden: !c.hidden }); refreshView(); } }),
-      ),
-    ),
-  );
-  return h(
-    'section',
-    { class: 'panel collections-panel' },
-    h('div', { class: 'panel-head' }, h('div', {}, h('h2', {}, 'Collections'), h('p', { class: 'muted' }, 'Film series come from TMDB as your films are matched. Make your own from films and shows.')), button('New collection', { icon: 'plus', variant: 'primary', onClick: async () => { if ((await collectionDialog(null)) === 'ok') refreshView(); } })),
-    cols.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Name'), h('th', { scope: 'col' }, 'In your library'), h('th', { scope: 'col' }, 'From'), h('th', { scope: 'col' }, h('span', { class: 'visually-hidden' }, 'Actions')))), h('tbody', {}, rows))) : emptyState({ title: 'No collections yet', icon: 'list', level: 3 }),
-  );
 }
 
 // ---------------- Plugins ----------------
@@ -579,4 +418,4 @@ async function serverTab(el) {
 }
 
 /** Today's tab functions by tab id: (el) → Promise<cleanup | void>. A tab that moves to Preact leaves this list. */
-export const OLD = { libraries: librariesTab, plugins: pluginsTab, activity: activityTab, server: serverTab };
+export const OLD = { plugins: pluginsTab, activity: activityTab, server: serverTab };

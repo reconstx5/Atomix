@@ -91,6 +91,28 @@ export function asDashboard(d, tasks) {
   return { d, tasks };
 }
 
+/**
+ * The Libraries tab's first two answers, checked for every part the tab draws without a guard: each library a row,
+ * with its list of folders unless it is on a connected server; each server a row with its address (text) and a list
+ * of library rows. A wrong shape is a LoadProblem here, never an exception while drawing.
+ */
+export function asLibraries(libs, servers) {
+  asList(libs).forEach(asObject);
+  for (const l of libs) if (!l.serverId) asList(l.paths);
+  asList(servers).forEach(asObject);
+  for (const s of servers) {
+    if (typeof s.url !== 'string') throw new LoadProblem();
+    asList(s.libraries).forEach(asObject);
+  }
+  return { libs, servers };
+}
+
+/** The Libraries tab's collections: a list of rows; anything else is a LoadProblem. */
+export function asCollections(cols) {
+  asList(cols).forEach(asObject);
+  return cols;
+}
+
 export const WHAT = {
   household: 'the profiles',
   dashboard: 'the dashboard',

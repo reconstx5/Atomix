@@ -582,6 +582,18 @@ for (const theme of desktop('libraries')) {
     await question.getByRole('button', { name: 'Cancel', exact: true }).click();
     ok('Remove missing titles: Cancel puts focus on the panel\'s first action (Scan now)', await isFocused(films.getByRole('button', { name: 'Scan now', exact: true })), await focusText(page));
     ok('Cancel: the question goes and nothing is removed', (await question.count()) === 0 && !sentOf(page, 'POST', /remove-missing/).some((x) => !x.body?.dryRun));
+    // Asked again, then Remove: sent, the toast, the menus and the tab read again; the focus on the panel's first action.
+    await films.getByRole('button', { name: 'More options for Films', exact: true }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Remove missing titles', exact: true }).click();
+    await question.getByRole('button', { name: 'Remove', exact: true }).waitFor({ timeout: 4000 });
+    n = await toastCount(page);
+    const libReads = () => s.requests.filter((x) => x.method === 'GET' && x.path === '/api/libraries').length;
+    const reads = libReads();
+    await question.getByRole('button', { name: 'Remove', exact: true }).click();
+    ok('Remove: POST remove-missing (not a dry run), the toast "Removed 2 titles", the question goes', (await toastSince(page, n, 'Removed 2 titles')) && sentOf(page, 'POST', /^\/api\/admin\/libraries\/1\/remove-missing$/).some((x) => !x.body?.dryRun) && (await question.count()) === 0);
+    await settle(page);
+    ok('Remove: the libraries are read again (the menus, then the tab)', libReads() >= reads + 2, `${libReads() - reads} reads`);
+    ok('(new) Remove: focus on the panel\'s first action (Scan now)', await isFocused(films.getByRole('button', { name: 'Scan now', exact: true })), await focusText(page));
     // Delete: asked, then sent.
     await films.getByRole('button', { name: 'Delete', exact: true }).click();
     const ask = dialog(page, 'Delete Films?');
@@ -589,6 +601,21 @@ for (const theme of desktop('libraries')) {
     await ask.getByRole('button', { name: 'Delete', exact: true }).click();
     ok('Delete sends DELETE /api/libraries/1', await until(page, () => !document.querySelector('dialog[open]'), null, 3000) && (await sleep(300), sentOf(page, 'DELETE', /^\/api\/libraries\/1$/).length === 1));
     await settle(page);
+    // The made-up answers still list what was deleted; the focus goes where it would go had it gone (the next one).
+    ok('(new) after Delete, focus on the next library\'s first action (TV: Scan now)', await isFocused(panel(page, 'TV').getByRole('button', { name: 'Scan now', exact: true })), await focusText(page));
+    await panel(page, 'Connected servers').locator('.server-row').first().getByRole('button', { name: 'Remove', exact: true }).click();
+    await dialog(page, 'Remove Lake house?').getByRole('button', { name: 'Remove', exact: true }).click();
+    await until(page, () => !document.querySelector('dialog[open]'), null, 3000);
+    await settle(page);
+    ok('Remove a server sends DELETE /api/servers/9401', sentOf(page, 'DELETE', /^\/api\/servers\/9401$/).length === 1);
+    ok('(new) after removing a server, focus on the next server\'s first action (Studio: Sign in again)', await isFocused(panel(page, 'Connected servers').getByRole('button', { name: 'Sign in again', exact: true })), await focusText(page));
+    const rowOf = (name) => page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
+    await rowOf('Rainy Sunday films').getByRole('button', { name: 'Delete', exact: true }).click();
+    await dialog(page, 'Delete this collection?').getByRole('button', { name: 'Delete', exact: true }).click();
+    await until(page, () => !document.querySelector('dialog[open]'), null, 3000);
+    await settle(page);
+    ok('Delete a collection sends DELETE /api/collections/9501', sentOf(page, 'DELETE', /^\/api\/collections\/9501$/).length === 1);
+    ok('(new) after deleting a collection, focus on the next row\'s first action (The Long Road Collection: Rename)', await isFocused(rowOf('The Long Road Collection').getByRole('button', { name: 'Rename', exact: true })), await focusText(page));
     // The connected servers' state lines.
     const servers = await panel(page, 'Connected servers').innerText();
     const lines = ['No longer on Lake house: Lake house shows', 'Sign in again', "Can't reach Garage", 'Not synced yet', 'via Plex relay (slow)'];
@@ -877,16 +904,22 @@ const ANSWERS = {
 };
 // Answers of the wrong shape on a tab's other requests, or a main answer missing what the tab draws.
 const didntGet = (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`;
+// Each: [tab, path, kind, answer, the sentence].
 const SHAPES = [
-  ['dashboard', '/api/admin/tasks', 'the dashboard', 'tasks null', (route) => json(route, null)],
-  ['dashboard', '/api/admin/dashboard', 'the dashboard', '{}', (route) => json(route, {})],
+  ['dashboard', '/api/admin/tasks', 'tasks null', (route) => json(route, null), didntGet('the dashboard')],
+  ['dashboard', '/api/admin/dashboard', '{}', (route) => json(route, {}), didntGet('the dashboard')],
+  // Libraries' other two requests, each answered every way its main one is; then lists whose rows lack what is drawn.
+  ...['/api/servers', '/api/collections'].flatMap((path) => Object.entries(ANSWERS).map(([kind, [answer, sentence]]) => ['libraries', path, `${kind} on ${path}`, answer, sentence('your libraries')])),
+  ['libraries', '/api/libraries', '[a folder library without paths]', (route) => json(route, [{ id: 1, name: 'Films', type: 'movies', count: 3 }]), didntGet('your libraries')],
+  ['libraries', '/api/servers', '[a server without its address or libraries]', (route) => json(route, [{ id: 9401, name: 'Lake house' }]), didntGet('your libraries')],
+  ['libraries', '/api/collections', '[null]', (route) => json(route, [null]), didntGet('your libraries')],
 ];
 for (const theme of desktop('fail')) {
   await leg('fail', theme, { noErrorCheck: true }, async (s, ok) => {
     const { page } = s;
     const cases = [
       ...Object.entries(MAIN).flatMap(([tab, [path, what]]) => Object.entries(ANSWERS).map(([kind, [answer, sentence]]) => [tab, path, kind, answer, sentence(what)])),
-      ...SHAPES.map(([tab, path, what, kind, answer]) => [tab, path, kind, answer, didntGet(what)]),
+      ...SHAPES,
     ];
     for (const [tab, path, kind, answer, text] of cases) {
       const name = `(new) ${tab} answered ${kind}: the tab bar stays, "${text}", Try again, no console error`;
