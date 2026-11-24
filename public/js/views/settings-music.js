@@ -289,7 +289,7 @@ export function ScrobblingCard() {
 
 /**
  * Settings → Server: the Last.fm API account (saved with the rest of the server settings). `field(key)` is the Server
- * form's: the input's ref (it is filled once) and the handler that keeps the form's value as it is typed.
+ * form's: the input's ref (it is filled once, and read when the form is saved).
  */
 export function LastfmFields({ field }) {
   return html`<${Panel} title="Last.fm scrobbling" class="lastfm-card">

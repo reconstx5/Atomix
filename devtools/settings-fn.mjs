@@ -1,13 +1,15 @@
 // Settings' behaviour on the made-up Settings data (settings-fixtures.mjs), through what a person can reach (roles,
-// labels, text, the address and the requests the page makes), never the screen's own parts, so it passed on the page
-// before the move to Preact and passes on the Preact page now. Prints PASS/FAIL lines and ALL PASS; exit 1 on a FAIL. Desktop
-// (1366×900) on Midnight and Orbit; the `phone` leg on Orbit at 390×844.
+// labels, text, the address and the requests the page makes), never the screen's own parts, so the same checks could
+// run on the page before the move to Preact and on the Preact page. Prints PASS/FAIL lines and ALL PASS; exit 1 on a
+// FAIL. Desktop (1366×900) on Midnight and Orbit; the `phone` leg on Orbit at 390×844.
 //   BASE=http://localhost:8800 node devtools/settings-fn.mjs [tabs appearance menu profile household libraries users plugins server live dashboard activity fail leaks phone]
 // THEMES=midnight narrows the desktop legs. RECORD=1 writes fixtures/settings-server-payload.json from the page (the
 // Server tab's untouched save) instead of comparing with it.
 // Checks named "(new)" describe what the Preact page does that the page before it did not (a failed load shown inside
 // the tab, focus kept after an in-place reload and across the Dashboard's refresh, a failed read after an action kept
-// quiet); they failed on the page before the move. Every other check passed on both.
+// quiet); they failed on the page before the move. The other checks written during the move passed on both. The checks
+// added after the old page was removed (wrong-shaped answers, the Server cards loading with the page, the Dashboard on
+// a slow link, a failed reload, the wait before "Can't reach") have only ever run on the Preact page.
 // Prefs: each leg reads the profile's prefs and display name first and puts them back at the end (PATCH /api/me is the
 // only write that reaches the server; everything else is answered by the fixtures).
 import fs from 'node:fs';
