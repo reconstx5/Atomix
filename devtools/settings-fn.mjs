@@ -273,6 +273,12 @@ const ANSWERS = {
   500: [(route) => json(route, { error: 'The database is busy.' }, 500), () => 'The database is busy.'],
   network: [(route) => route.abort('failed'), () => "Can't reach the Atomix server. Check it's still running, then try again."],
 };
+/** Drop the "Failed to load resource" lines a case caused on purpose (from index `from` on); every other error stays. */
+const forgiveNoise = (s, from) => {
+  const kept = s.errors.slice(from).filter((e) => !NETWORK_NOISE.test(e));
+  s.errors.length = from;
+  s.errors.push(...kept);
+};
 const didntGet = (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`;
 
 /** Run one leg in its own browser; then no console errors (unless `allow` matches them), and the prefs put back. */
@@ -688,7 +694,7 @@ for (const theme of desktop('users')) {
 
 // ---------------- plugins ----------------
 for (const theme of desktop('plugins')) {
-  await leg('plugins', theme, { allow: NETWORK_NOISE }, async (s, ok) => {
+  await leg('plugins', theme, {}, async (s, ok) => {
     const { page } = s;
     await load(page, '#/settings/plugins');
     const attic = panel(page, /^Attic TV\b/);
@@ -748,15 +754,21 @@ for (const theme of desktop('plugins')) {
     const typed = [await playlist.inputValue(), await skip.inputValue()];
     ok('(new) what is being typed in a plugin\'s settings survives another plugin\'s switch', isDeepStrictEqual(typed, ['E:\\Typed\\while.m3u', 'Typed TV']), JSON.stringify(typed));
 
-    // A switch whose save fails: the person is told, and the switch shows the server's value again.
+    // A switch whose save fails, as before: the person is told, nothing is read again, the switch stays as flipped.
     const offFail = await override(page, '/api/admin/plugins/night-sky/enabled', (route) => json(route, { error: 'The database is busy.' }, 500), 'POST');
     const sky = panel(page, /^Night Sky Subtitles\b/).getByRole('switch');
     const n2 = await toastCount(page);
+    const r2 = s.requests.length;
+    const e3 = s.errors.length;
     await press(sky, 'Space');
     ok('a switch whose save fails says what went wrong ("The database is busy.")', await toastSince(page, n2, 'The database is busy.'));
     await sleep(500);
     await settle(page);
-    ok('(new) … and goes back to the server\'s value (Off)', (await sky.isChecked()) === false, `checked ${await sky.isChecked()}`);
+    forgiveNoise(s, e3); // the 500 itself
+    const rereads = s.requests.slice(r2).filter((r) => r.method === 'GET' && r.path === '/api/admin/plugins').length;
+    ok('… nothing is read again, and the switch still shows what the person chose (On)', rereads === 0 && (await sky.isChecked()) === true, `re-reads ${rereads}, checked ${await sky.isChecked()}`);
+    const e4 = s.errors.slice(e3).map((e) => e.split('\n')[0]);
+    ok('(new) … and nothing in the console', !e4.length, e4.slice(0, 2).join(' | '));
     await offFail();
 
     // /api/live/status failing, or not what it should be: the plugins still draw (without the live source's block).
@@ -772,7 +784,8 @@ for (const theme of desktop('plugins')) {
       const drawn = await panel(page, /^Attic TV\b/).isVisible().catch(() => false);
       const problem = (await mainText(page)).includes("Couldn't load this page");
       const live = await page.locator('main .plugin-live').count();
-      const errs = s.errors.slice(e0).filter((e) => !NETWORK_NOISE.test(e)).map((e) => e.split('\n')[0]);
+      forgiveNoise(s, e0); // the 500 or aborted request itself
+      const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
       const name = `/api/live/status answered ${kind}: the plugins draw, ${blocks} live source block${blocks === 1 ? '' : 's'}, no console error`;
       ok(kind.startsWith('{') || kind.startsWith('rows') ? `(new) ${name}` : name, drawn && !problem && live === blocks && !errs.length, `drawn ${drawn}, problem ${problem}, blocks ${live}, errors: ${errs.slice(0, 2).join(' | ') || 'none'}`);
       await off();
@@ -923,7 +936,7 @@ for (const theme of desktop('dashboard')) {
 
 // ---------------- activity ----------------
 for (const theme of desktop('activity')) {
-  await leg('activity', theme, { allow: NETWORK_NOISE }, async (s, ok) => {
+  await leg('activity', theme, {}, async (s, ok) => {
     const { page } = s;
     await load(page, '#/settings/activity');
     const rows = () => page.getByRole('table').getByRole('row').count().then((n) => n - 1);
@@ -955,9 +968,11 @@ for (const theme of desktop('activity')) {
     await load(page, '#/settings/activity');
     let off = await override(page, '/api/admin/activity', (route) => json(route, { error: 'The database is busy.' }, 500));
     let n = await toastCount(page);
+    const eF = s.errors.length;
     await show().selectOption({ label: 'Scans' });
     ok('a filter whose answer fails toasts what went wrong ("The database is busy.")', await toastSince(page, n, 'The database is busy.'));
     await settle(page);
+    forgiveNoise(s, eF); // the 500 itself
     ok('… and the rows shown stay (50)', (await rows()) === 50, String(await rows()));
     await off();
 
@@ -989,6 +1004,21 @@ for (const theme of desktop('activity')) {
     ok('(new) an answer for an earlier filter is dropped: the rows are Playing\'s', played.length > 0 && played.every((t) => /Played /.test(t)), `${played.length} ${played[0] || ''}`);
     await off();
 
+    // Load more while a filter's answer is on its way does nothing: the filter's rows show, not old and new mixed.
+    await load(page, '#/settings/activity');
+    held = new Promise((r) => (release = r));
+    off = await override(page, '/api/admin/activity', async (route) => (new URL(route.request().url()).searchParams.get('type') === 'scan' ? (await held, route.fallback()) : route.fallback()));
+    await show().selectOption({ label: 'Scans' });
+    await sleep(300);
+    await page.getByRole('button', { name: 'Load more', exact: true }).click();
+    await sleep(500);
+    release();
+    await sleep(500);
+    await settle(page);
+    const scans = (await page.getByRole('table').getByRole('row').allInnerTexts()).slice(1);
+    ok('(new) Load more while a filter is on its way: only the filter\'s rows (Scans) show', scans.length > 0 && scans.every((t) => /Scanned /.test(t)), `${scans.length} ${scans.find((t) => !/Scanned /.test(t)) || ''}`);
+    await off();
+
     // A late answer after leaving changes nothing and says nothing.
     await load(page, '#/settings/activity');
     held = new Promise((r) => (release = r));
@@ -1008,6 +1038,7 @@ for (const theme of desktop('activity')) {
     const profileOptions = () => page.getByLabel('Profile', { exact: true }).locator('option').allInnerTexts();
     off = await override(page, '/api/admin/profiles', (route) => json(route, { error: 'The database is busy.' }, 500));
     let from = s.requests.length;
+    const eP = s.errors.length;
     await load(page, '#/settings/activity');
     let opts = await profileOptions();
     ok('/api/admin/profiles failing: the household\'s profiles (/api/profiles) fill the filter', s.requests.slice(from).some((r) => r.path === '/api/profiles') && opts.length > 1 && (await rows()) === 50, JSON.stringify(opts));
@@ -1017,11 +1048,12 @@ for (const theme of desktop('activity')) {
     ok('both failing: only "Every profile", and the entries show', isDeepStrictEqual(opts, ['Every profile']) && (await rows()) === 50, JSON.stringify(opts));
     await offBoth();
     await off();
+    forgiveNoise(s, eP); // the 500 and the aborted request themselves
     const e2 = s.errors.length;
     off = await override(page, '/api/admin/profiles', (route) => json(route, null));
     await load(page, '#/settings/activity');
     opts = await profileOptions();
-    const bad = s.errors.slice(e2).filter((e) => !NETWORK_NOISE.test(e)).map((e) => e.split('\n')[0]);
+    const bad = s.errors.slice(e2).map((e) => e.split('\n')[0]);
     ok('(new) /api/admin/profiles answered null: only "Every profile", the entries show, no console error', isDeepStrictEqual(opts, ['Every profile']) && (await rows()) === 50 && !bad.length, `${JSON.stringify(opts)} ${bad.slice(0, 2).join(' | ')}`);
     await off();
   });

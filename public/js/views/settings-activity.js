@@ -39,6 +39,7 @@ export function Tab({ data: { profiles, page } }) {
   const [shown, setShown] = useState(() => ({ rows: page.entries, more: page.more, onDay: false, n: 0 }));
   const last = useRef(page.entries.at(-1)?.id ?? null);
   const ask = useLatest();
+  const filtering = useRef(null); // the question of a filter change still on its way (Load more waits for it)
 
   async function load({ more = false } = {}) {
     // Taken before the request: the tab may have gone by the time the answer comes.
@@ -50,13 +51,16 @@ export function Tab({ data: { profiles, page } }) {
     if (day.value) q.set('day', day.value);
     if (more && last.current) q.set('before', String(last.current));
     const current = ask();
+    if (!more) filtering.current = current;
     let next;
     try {
       next = asActivityPage(await api.get(`/api/admin/activity?${q}`));
     } catch (err) {
+      if (filtering.current === current) filtering.current = null;
       if (current()) toast(err instanceof LoadProblem ? loadProblem(err, WHAT.activity) : err.message, { type: 'error' });
       return;
     }
+    if (filtering.current === current) filtering.current = null;
     if (!current()) return; // an earlier filter's answer, or the tab has gone
     last.current = next.entries.at(-1)?.id ?? last.current;
     const onDay = Boolean(day.value);
@@ -67,6 +71,7 @@ export function Tab({ data: { profiles, page } }) {
     load();
   };
   const loadMore = async (e) => {
+    if (filtering.current) return; // the next 50 of which filter? The filter's own answer comes first
     e.currentTarget.disabled = true;
     await load({ more: true });
   };

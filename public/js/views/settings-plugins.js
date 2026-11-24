@@ -1,7 +1,7 @@
 // Settings → Plugins (admins): a card per plugin in the plugins folder: its name, version and author, the On/Off switch,
 // why it failed to load, its status, what it provides, its actions, each live source's last refresh (with Refresh now)
-// and its settings form. The switch saves at once and the list is read again in place (nothing else: the menus wait,
-// as before); a failed save puts the switch back to what the server says. What is being typed in a settings form stays
+// and its settings form. The switch saves at once and, once saved, the list is read again in place (nothing else: the
+// menus wait, as before); a failed save says why and reads nothing, as before. What is being typed in a settings form stays
 // through that read: the fields are filled once, when first drawn.
 import { html, useRef, useLayoutEffect } from '../ui.js';
 import { Button } from '../ui/basics.js';
@@ -20,7 +20,8 @@ export async function loadTab() {
 }
 
 export function Tab({ data, reload }) {
-  // The reload counter: it changes only when the list has been read again (the switches show the server's value then).
+  // The reload counter: it changes only when the list has been read again (the switches show the server's value then:
+  // after a saved switch or Refresh now).
   const seen = useRef(null);
   if (!seen.current || seen.current.data !== data) seen.current = { data, rev: (seen.current?.rev ?? 0) + 1 };
   const { plugins, liveStatus } = data;
@@ -34,8 +35,12 @@ export function Tab({ data, reload }) {
 function PluginPanel({ p, liveStatus, rev, reload }) {
   const chips = providesChips(p);
   async function switchTo(on) {
-    await save(() => api.post(`/api/admin/plugins/${p.id}/enabled`, { enabled: on }), `${p.name} ${on ? 'enabled' : 'disabled'}`).catch(() => {});
-    await reload(); // after a failed save too: the switch shows the server's value again
+    try {
+      await save(() => api.post(`/api/admin/plugins/${p.id}/enabled`, { enabled: on }), `${p.name} ${on ? 'enabled' : 'disabled'}`);
+    } catch {
+      return; // save() has said what went wrong; as before, nothing is read again and the switch stays as flipped
+    }
+    await reload();
   }
   async function run(e, a) {
     const btn = e.currentTarget;
