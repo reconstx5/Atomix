@@ -3,210 +3,20 @@
 // and puts their nodes on the page. Temporary: each tab leaves this file as it moves; the file goes in Task 12.
 import { api } from '../api.js';
 import { addDeviceDialog } from '../cast.js';
-import { h, icon, clear, timeAgo, formatClock } from '../dom.js';
+import { h, icon, clear, timeAgo } from '../dom.js';
 import { button, toast, confirmDialog, field, toggle, moreButton, emptyState, TOASTS } from '../components.js';
 import { lastfmFields } from './settings-music.js';
 import { httpsCard } from './settings-https.js';
 import { downloadAppsCard } from './settings-arr.js';
 import { householdHomeSection } from './settings-home.js';
 import { activityTab } from './settings-activity.js';
-import { householdSection } from './settings-stats.js';
 import { save } from './settings-save.js';
 import { LIBRARY_ICON, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
 import { select, libraryDialog, connectServerDialog, chooseLibrariesDialog, reconnectDialog, renameCollection, collectionDialog } from './settings-dialogs.js';
 import { state, applyTheme, refreshLibraries, refreshView } from '../app.js';
 
-/**
- * Comics in .cbr/.cb7 need 7-Zip or unrar (v0.22): what was found, and where to look. Its own section, so the
- * dashboard's refresh every few seconds doesn't wipe a path being typed.
- */
-function archiveSection() {
-  const status = h('p', { class: 'archive-status', role: 'status' });
-  const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '/usr/bin/7z or C:\\Program Files\\7-Zip\\7z.exe' });
-  let loaded = false;
-  function update(a) {
-    if (!loaded) {
-      loaded = true;
-      api.get('/api/admin/settings').then((s) => (input.value = s.archiveToolPath || '')).catch(() => {});
-    }
-    const text = a?.available ? `7-Zip found: ${a.kind === 'unrar' ? 'unrar' : '7z'} ${a.version} (${a.path}) — .cbr and .cb7 comics can be read` : '7-Zip or unrar not found — install 7-Zip to read .cbr and .cb7 comics';
-    if (status.textContent !== ` ${text}`) status.replaceChildren(h('span', { class: `dot ${a?.available ? 'ok' : 'bad'}` }), ` ${text}`);
-  }
-  const save = button('Save and look again', {
-    variant: 'secondary',
-    onClick: async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      try {
-        await api.put('/api/admin/settings', { archiveToolPath: input.value.trim() });
-        const a = (await api.get('/api/admin/dashboard')).tools.archive;
-        update(a);
-        toast(a?.available ? '7-Zip found' : '7-Zip or unrar not found', { type: a?.available ? 'info' : 'error' });
-      } catch (err) {
-        toast(err.message, { type: 'error' });
-      } finally {
-        b.disabled = false;
-      }
-    },
-  });
-  const el = section('Comics', status, field('7-Zip or unrar path', input, 'Leave empty to look for 7z, 7za, 7zz or unrar'), h('div', { class: 'actions' }, save));
-  return { el, update };
-}
-
 function section(title, ...children) {
   return h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, children);
-}
-
-// ---------------- Dashboard ----------------
-const TASK_PAUSED = {
-  converting: 'Paused while someone watches a video the server is converting.',
-  'no-ffmpeg': 'Waiting for ffmpeg. Install it to make previews and find intros.',
-  disabled: 'Both are turned off in Server settings.',
-};
-
-/** What the background jobs are doing, what's left, and anything that failed. */
-function backgroundSection(t, reload) {
-  const doing = { previews: 'Making seek-bar previews for', thumb: 'Making a thumbnail for', clip: 'Making a preview clip for', lyrics: 'Reading the lyrics in', subtitles: 'Reading the subtitles in', intros: 'Finding intros in' };
-  const now = t.running ? `${doing[t.running.job] || 'Working on'} ${t.running.title}.` : TASK_PAUSED[t.paused] || 'Nothing running right now.';
-  const waiting = [
-    t.queued.previews ? `${t.queued.previews} ${t.queued.previews === 1 ? 'title' : 'titles'} waiting for previews` : null,
-    t.queued.intros ? `${t.queued.intros} ${t.queued.intros === 1 ? 'season' : 'seasons'} waiting for an intro check` : null,
-    t.queued.thumbs ? `${t.queued.thumbs} ${t.queued.thumbs === 1 ? 'extra' : 'extras'} waiting for a thumbnail` : null,
-    t.queued.clips ? `${t.queued.clips} ${t.queued.clips === 1 ? 'title' : 'titles'} waiting for a preview clip` : null,
-    t.queued.lyrics ? `${t.queued.lyrics} ${t.queued.lyrics === 1 ? 'song' : 'songs'} waiting for a lyrics check` : null,
-    t.queued.subtitles ? `${t.queued.subtitles} ${t.queued.subtitles === 1 ? 'title' : 'titles'} waiting for a subtitle check` : null,
-  ].filter(Boolean);
-  return section(
-    'Background tasks',
-    h('p', {}, now, waiting.length ? ` ${waiting.join(', ')}.` : ''),
-    t.failed.length
-      ? h('ul', { class: 'plain-list' }, t.failed.map((f) => h('li', {}, h('strong', {}, f.title), ` (${{ previews: 'previews', clip: 'preview clip' }[f.job] || 'intro check'}): `, h('span', { class: 'danger-text' }, f.error || 'failed'))))
-      : null,
-    t.failed.length ? button('Try again', { icon: 'refresh', onClick: async () => (await api.post('/api/admin/tasks/retry', {}), toast('Trying again'), reload()) }) : null,
-  );
-}
-
-async function dashboardTab(el) {
-  const body = h('div');
-  const archive = archiveSection();
-  el.append(body, archive.el, householdSection());
-  async function load() {
-    const [d, tasks, live] = await Promise.all([api.get('/api/admin/dashboard'), api.get('/api/admin/tasks'), api.get('/api/live/status').catch(() => null)]);
-    const liveErrors = (live?.sources || []).filter((s) => s.error).map((s) => h('p', { class: 'form-error', role: 'status' }, `Live TV: ${s.error}`));
-    clear(body);
-    const t = d.tools;
-    archive.update(t.archive);
-    const toolRow = (name, info) => h('li', {}, h('span', { class: `dot ${info.available ? 'ok' : 'bad'}` }), h('strong', {}, name), ' ', info.available ? `v${info.version}` : h('span', { class: 'danger-text' }, `not found (${info.path})`));
-    // (a section that isn't there is null: left out, not printed as "null")
-    body.append(...[
-      h(
-        'div',
-        { class: 'stat-grid' },
-        [
-          ['Movies', d.counts.movies],
-          ['Shows', d.counts.shows],
-          ['Episodes', d.counts.episodes],
-          d.counts.albums ? ['Albums', d.counts.albums] : null,
-          d.counts.tracks ? ['Songs', d.counts.tracks] : null,
-          ['Users', d.counts.users],
-        ].filter(Boolean).map(([k, v]) => h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, String(v)), h('span', { class: 'stat-label' }, k))),
-      ),
-      section(
-        'Now playing',
-        d.sessions.length
-          ? h(
-              'table',
-              { class: 'table' },
-              h('thead', {}, h('tr', {}, ['Who', 'What', 'Mode', 'Position', ''].map((c) => h('th', { scope: 'col' }, c)))),
-              h(
-                'tbody',
-                {},
-                d.sessions.map((s) =>
-                  h(
-                    'tr',
-                    {},
-                    h('td', {}, s.user, h('br'), h('small', { class: 'muted' }, s.clientIp || '')),
-                    h('td', {}, h('a', { href: `#/item/${s.itemId}` }, s.title)),
-                    h('td', {}, h('span', { class: `chip mode-${s.mode}` }, s.mode), s.quality !== 'original' ? ` ${s.quality}p` : '', h('br'), h('small', { class: 'muted' }, s.reasons?.join(', ') || '')),
-                    h('td', {}, `${formatClock(s.position)}${s.paused ? ' (paused)' : ''}`),
-                    h('td', {}, button('', { icon: 'close', variant: 'ghost', title: 'Stop this stream', onClick: async () => (await api.post(`/api/admin/sessions/${s.id}/stop`, {}), load()) })),
-                  ),
-                ),
-              ),
-            )
-          : emptyState({ title: 'Nobody is watching right now', icon: 'play', level: 3 }),
-      ),
-      d.tuners?.length
-        ? section(
-            'Tuners in use',
-            h(
-              'table',
-              { class: 'table' },
-              h('thead', {}, h('tr', {}, ['Channel', 'Watching', 'Recording'].map((c) => h('th', { scope: 'col' }, c)))),
-              h('tbody', {}, d.tuners.map((t) => h('tr', {}, h('td', {}, t.channel), h('td', {}, t.viewers.length ? t.viewers.join(', ') : '—'), h('td', {}, t.recording ? `Recording ${t.recording}` : '—')))),
-            ),
-          )
-        : null,
-      d.downloadsPreparing ? section('Downloads', h('p', {}, `Preparing downloads: ${d.downloadsPreparing}`)) : null,
-      d.nextRecordings?.length
-        ? section(
-            'Next recordings',
-            h('ul', { class: 'plain-list' }, d.nextRecordings.map((r) => h('li', {}, h('strong', {}, r.title), ` · ${r.channel} · ${new Date(r.start).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`))),
-            h('a', { href: '#/live/recordings' }, 'All recordings'),
-          )
-        : null,
-      section(
-        'Library scan',
-        h('p', {}, d.scan.running ? `Scanning ${d.scan.library}: ${d.scan.phase} (${d.scan.done}/${d.scan.total || '?'})` : `Idle. Last scan finished ${timeAgo(d.scan.finishedAt)}${d.scan.error ? ` with an error: ${d.scan.error}` : ''}.`),
-        d.scan.warning ? h('p', { class: 'form-error', role: 'status' }, `${d.scan.warning}. Is the drive connected?`) : null,
-        ...liveErrors,
-        h(
-          'div',
-          { class: 'actions' },
-          button('Scan all libraries', { icon: 'refresh', onClick: async () => (await api.post('/api/scan', {}), TOASTS.scanStarted(), setTimeout(load, 800)) }),
-          button('Refresh all metadata', {
-            icon: 'sparkle',
-            variant: 'ghost',
-            onClick: async () => {
-              if (await confirmDialog('Refresh all metadata?', 'This re-downloads descriptions and artwork for everything. It can take a while for big libraries.', { confirm: 'Refresh' })) {
-                await api.post('/api/scan', { refreshMetadata: true });
-                TOASTS.refreshStarted();
-              }
-            },
-          }),
-        ),
-        !d.tmdbConfigured ? h('p', { class: 'notice' }, icon('info'), ' No TMDB API key yet — posters and descriptions will be limited. ', h('a', { href: '#/settings/server' }, 'Add one in Server settings.')) : null,
-      ),
-      backgroundSection(tasks, load),
-      d.servers?.length
-        ? section(
-            'Connected servers',
-            h('ul', { class: 'plain-list servers-card' }, d.servers.map((s) => { const st = serverState(s); return h('li', {}, h('span', { class: `dot ${st.bad ? 'bad' : 'ok'}` }), h('strong', {}, s.name), ' ', h('span', { class: `server-state${st.bad ? ' bad' : ''}` }, st.text)); })),
-            h('a', { href: '#/settings/libraries' }, 'Manage in Libraries'),
-          )
-        : null,
-      section(
-        'Server',
-        h(
-          'ul',
-          { class: 'plain-list' },
-          toolRow('ffmpeg', t.ffmpeg),
-          toolRow('ffprobe', t.ffprobe),
-          h('li', {}, h('strong', {}, 'H.264 encoders in ffmpeg: '), t.encoders.length ? t.encoders.join(', ') : 'none', h('small', { class: 'muted' }, ' (hardware ones also need a matching GPU)')),
-          h('li', {}, h('strong', {}, 'Atomix '), d.server.version, ' on Node ', d.server.node, ` · ${d.server.platform}`),
-          h('li', {}, h('strong', {}, 'Uptime '), formatClock(d.server.uptime), ` · ${d.server.memoryMb} MB RAM · ${d.server.cpus} CPU threads`),
-          h('li', {}, h('strong', {}, 'Data folder '), h('code', {}, d.server.dataDir)),
-        ),
-        !t.ffmpeg.available
-          ? h('p', { class: 'notice' }, icon('info'), ' Install ffmpeg to play MKV/HEVC files and read media info. On Windows: ', h('code', {}, 'winget install Gyan.FFmpeg'), ', then restart Atomix.')
-          : null,
-        button('Re-check ffmpeg', { variant: 'ghost', icon: 'refresh', onClick: async () => (await api.post('/api/admin/tools/recheck', {}), load()) }),
-      ),
-    ].filter(Boolean));
-  }
-  await load();
-  const timer = setInterval(() => load().catch(() => {}), 5000);
-  return () => clearInterval(timer);
 }
 
 // ---------------- Libraries ----------------
@@ -769,4 +579,4 @@ async function serverTab(el) {
 }
 
 /** Today's tab functions by tab id: (el) → Promise<cleanup | void>. A tab that moves to Preact leaves this list. */
-export const OLD = { dashboard: dashboardTab, libraries: librariesTab, plugins: pluginsTab, activity: activityTab, server: serverTab };
+export const OLD = { libraries: librariesTab, plugins: pluginsTab, activity: activityTab, server: serverTab };

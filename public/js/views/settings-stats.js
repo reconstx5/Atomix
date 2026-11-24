@@ -1,9 +1,8 @@
 // Stats: Settings → Profile's card (this profile's hours, top lists and the day × hour grid, a component) and
-// Dashboard → Household (every profile's hours, for admins; still built as elements for the Dashboard tab).
+// Dashboard → Household (every profile's hours, for admins, a component too).
 import { html, useState, useRef, useEffect } from '../ui.js';
 import { useRovingRadios } from '../ui/forms.js';
 import { api } from '../api.js';
-import { h, clear } from '../dom.js';
 import { useLatest } from './settings-save.js';
 
 const RANGES = [['week', 'This week'], ['month', 'This month'], ['year', 'This year']];
@@ -83,20 +82,31 @@ function Stats({ range, s }) {
   ];
 }
 
-export function householdSection() {
-  const body = h('div', { class: 'table-wrap' }, h('p', { class: 'muted' }, 'Loading…'));
-  api
-    .get('/api/admin/stats')
-    .then((rows) =>
-      clear(body).append(
-        h(
-          'table',
-          { class: 'table' },
-          h('thead', {}, h('tr', {}, ['Profile', 'This week', 'This month', 'This year'].map((t) => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, r.name), h('td', {}, hoursText(r.week)), h('td', {}, hoursText(r.month)), h('td', {}, hoursText(r.year))))),
-        ),
-      ),
-    )
-    .catch((err) => clear(body).append(h('p', { class: 'form-error' }, err.message)));
-  return h('section', { class: 'panel household' }, h('h2', {}, 'Household'), h('p', { class: 'muted' }, 'Hours watched and listened by each profile.'), body);
+/** Dashboard → Household: every profile's hours this week, month and year, loaded once when the card is drawn. */
+export function HouseholdStats() {
+  const [shown, setShown] = useState(null); // { rows } or { error }
+  const ask = useLatest();
+  useEffect(() => {
+    const current = ask();
+    api
+      .get('/api/admin/stats')
+      .then((rows) => current() && setShown({ rows: rows.map((r) => r) })) // not a list: its error shows, as before
+      .catch((err) => current() && setShown({ error: err.message }));
+  }, []);
+  return html`<section class="panel household">
+    <h2>Household</h2>
+    <p class="muted">Hours watched and listened by each profile.</p>
+    <div class="table-wrap">
+      ${shown?.error
+        ? html`<p class="form-error">${shown.error}</p>`
+        : shown
+        ? html`<table class="table">
+            <thead><tr>${['Profile', 'This week', 'This month', 'This year'].map((t) => html`<th scope="col">${t}</th>`)}</tr></thead>
+            <tbody>
+              ${shown.rows.map((r) => html`<tr><td>${r.name}</td><td>${hoursText(r.week)}</td><td>${hoursText(r.month)}</td><td>${hoursText(r.year)}</td></tr>`)}
+            </tbody>
+          </table>`
+        : html`<p class="muted">Loading…</p>`}
+    </div>
+  </section>`;
 }

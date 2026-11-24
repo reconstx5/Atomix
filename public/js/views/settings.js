@@ -13,6 +13,7 @@ import * as profileTab from './settings-profile.js';
 import * as householdTab from './settings-household.js';
 import * as usersTab from './settings-users.js';
 import * as liveTab from './settings-live.js';
+import * as dashboardTab from './settings-dashboard.js';
 import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
 
 /**
@@ -22,6 +23,7 @@ import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed }
 export const TAB = {
   profile: { loadTab: profileTab.loadTab, Tab: profileTab.Tab },
   profiles: { loadTab: householdTab.loadTab, Tab: householdTab.Tab },
+  dashboard: { loadTab: dashboardTab.loadTab, Tab: dashboardTab.Tab },
   users: { loadTab: usersTab.loadTab, Tab: usersTab.Tab },
   live: { loadTab: liveTab.loadTab, Tab: liveTab.Tab },
 };
