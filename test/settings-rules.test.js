@@ -5,7 +5,7 @@ import {
   TABS, visibleTabs, pickTab, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
   loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
-  scanLine, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun,
+  scanLine, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
 } from '../public/js/settings-rules.js';
 
 // The tabs pass timeAgo; here a stand-in that shows what it was given.
@@ -79,6 +79,17 @@ test('load problems: other network wordings, and errors with no status', () => {
   assert.equal(loadProblem(new Error('boom'), 'the plugins'), "Atomix didn't get the plugins from the server. Try again in a moment.");
   assert.equal(loadProblem(Object.assign(new Error('Not allowed.'), { status: 403 }), 'the plugins'), 'Not allowed.');
   assert.equal(loadProblem(undefined, 'the plugins'), "Atomix didn't get the plugins from the server. Try again in a moment.");
+});
+test('a network failure is a fetch TypeError with no status; nothing else is', () => {
+  for (const m of ['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed', 'network request failed']) {
+    assert.equal(isNetworkFailure(new TypeError(m)), true, m);
+  }
+  assert.equal(isNetworkFailure(new TypeError("null is not an object (evaluating 'libraries.map')")), false);
+  assert.equal(isNetworkFailure(new Error('Failed to fetch')), false); // not a TypeError
+  assert.equal(isNetworkFailure(Object.assign(new TypeError('Failed to fetch'), { status: 502 })), false); // the server answered
+  assert.equal(isNetworkFailure(new LoadProblem()), false);
+  assert.equal(isNetworkFailure(undefined), false);
+  assert.equal(isNetworkFailure(null), false);
 });
 test('what each tab calls its answer', () => {
   assert.deepEqual(WHAT, {

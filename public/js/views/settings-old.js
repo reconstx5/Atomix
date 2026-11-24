@@ -4,19 +4,17 @@
 import { api } from '../api.js';
 import { addDeviceDialog } from '../cast.js';
 import { h, icon, clear, timeAgo, formatClock } from '../dom.js';
-import { orderLibraries, movePinned, oledMode } from '../appearance-rules.js';
-import { button, toast, confirmDialog, field, toggle, pillChoice, avatar, rovingRadios, rowActions, moreButton, emptyState, TOASTS } from '../components.js';
-import { musicAppsCard, scrobblingCard, lastfmFields, quickConnectCard } from './settings-music.js';
-import { installCard } from './settings-install.js';
-import { ACCENT_SWATCHES, clampAccent, onAccent } from '../tint.js';
+import { button, toast, confirmDialog, field, toggle, avatar, rowActions, moreButton, emptyState, TOASTS } from '../components.js';
+import { lastfmFields } from './settings-music.js';
 import { httpsCard } from './settings-https.js';
 import { downloadAppsCard } from './settings-arr.js';
-import { homeCard, householdHomeSection } from './settings-home.js';
+import { householdHomeSection } from './settings-home.js';
 import { activityTab } from './settings-activity.js';
-import { statsCard, householdSection } from './settings-stats.js';
+import { householdSection } from './settings-stats.js';
+import { save } from './settings-save.js';
 import { KIDS_LEVELS, LIBRARY_ICON, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
 import { select, profileDialog, libraryDialog, connectServerDialog, chooseLibrariesDialog, reconnectDialog, renameCollection, collectionDialog, userDialog } from './settings-dialogs.js';
-import { state, applyTheme, updatePrefs, signOut, refreshLibraries, refreshView, isKidsProfile } from '../app.js';
+import { state, applyTheme, refreshLibraries, refreshView } from '../app.js';
 
 /**
  * Comics in .cbr/.cb7 need 7-Zip or unrar (v0.22): what was found, and where to look. Its own section, so the
@@ -57,267 +55,6 @@ function archiveSection() {
 
 function section(title, ...children) {
   return h('section', { class: 'panel' }, title ? h('h2', {}, title) : null, children);
-}
-
-/** v0.29 visual refresh B3: which libraries the menu shows, and in what order. The rest are under "More libraries". */
-function menuCard() {
-  const box = h('div', { class: 'menu-libraries' });
-  const draw = (focus) => {
-    clear(box);
-    const { pinned, rest } = orderLibraries(state.libraries, state.profile?.prefs?.pinnedLibraries);
-    const ids = pinned.map((l) => l.id);
-    const set = async (list, again) => {
-      await save(() => updatePrefs({ pinnedLibraries: list }), 'Menu updated');
-      draw(again);
-    };
-    for (const l of [...pinned, ...rest]) {
-      const i = ids.indexOf(l.id);
-      const up = button('Move up', { variant: 'ghost', onClick: () => set(movePinned(ids, l.id, -1), [l.id, 'Move up']), attrs: { disabled: i <= 0 } });
-      const down = button('Move down', { variant: 'ghost', onClick: () => set(movePinned(ids, l.id, 1), [l.id, 'Move down']), attrs: { disabled: i < 0 || i >= ids.length - 1 } });
-      box.append(h('div', { class: 'menu-library', 'data-library': String(l.id) }, toggle(`Pin ${l.name}`, i >= 0, (v) => set(movePinned(ids, l.id, v ? 'pin' : 'unpin'), [l.id, 'pin'])), up, down));
-    }
-    if (focus) {
-      const row = box.querySelector(`[data-library="${focus[0]}"]`);
-      const target = focus[1] === 'pin' ? row?.querySelector('input') : [...(row?.querySelectorAll('button:not([disabled])') || [])].find((b) => b.textContent.trim() === focus[1]) || row?.querySelector('input');
-      target?.focus();
-    }
-  };
-  draw();
-  return section('Menu', h('p', { class: 'hint' }, 'Pinned libraries show in the menu in this order. The rest are under More libraries.'), box);
-}
-
-async function save(fn, message = 'Saved') {
-  try {
-    const out = await fn();
-    toast(message, { type: 'success' });
-    return out;
-  } catch (err) {
-    toast(err.message, { type: 'error' });
-    throw err;
-  }
-}
-
-// ---------------- Accent colour (visual refresh A6) ----------------
-// Ten curated colours, "Theme default" and a "Custom…" hex field, in every theme. The colour is stored as chosen; each
-// theme clamps it to what reads on it (tint.js clampAccent), and each swatch shows the clamped colour for the theme in
-// use. Swatches are plain buttons with aria-pressed and the colour's name, so the arrows reach them like any control.
-const BAD_HEX = 'Enter a colour like #3a7bff.';
-function accentPicker(prefs, themes, themeId) {
-  const schemeOf = (id) => (themes.find((t) => t.id === id)?.colorScheme === 'light' ? 'light' : 'dark');
-  let chosen = prefs.accent ? prefs.accent.toLowerCase() : null;
-  let scheme = schemeOf(themeId);
-  const labelId = `accent-${Math.random().toString(36).slice(2, 9)}`;
-  const tick = () => h('span', { class: 'accent-tick', 'aria-hidden': 'true' }, icon('check', { size: 18 }));
-  const def = h('button', { type: 'button', class: 'btn btn-ghost accent-default', 'aria-pressed': 'false', onClick: () => pick(null) }, tick(), h('span', {}, 'Theme default'));
-  const swatches = ACCENT_SWATCHES.map((s) =>
-    h('button', { type: 'button', class: 'accent-swatch', 'aria-pressed': 'false', 'aria-label': s.name, title: s.name, dataset: { hex: s.hex }, onClick: () => pick(s.hex) }, tick()),
-  );
-  const hexId = `${labelId}-hex`;
-  const errorId = `${labelId}-error`;
-  const preview = h('span', { class: 'accent-preview', 'aria-hidden': 'true' });
-  const hex = h('input', { id: hexId, class: 'accent-hex', type: 'text', inputmode: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: 7, size: 9, placeholder: '#3a7bff', 'aria-describedby': errorId });
-  const error = h('p', { class: 'accent-error', id: errorId, role: 'alert' });
-  const apply = button('Apply', { variant: 'primary', attrs: { class: 'btn btn-primary accent-apply' }, onClick: () => fromField() });
-  hex.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      fromField();
-    }
-  });
-  hex.addEventListener('input', () => showError(false));
-
-  function showError(on) {
-    error.textContent = on ? BAD_HEX : '';
-    hex.setAttribute('aria-invalid', String(on));
-  }
-  function fromField() {
-    const v = hex.value.trim().toLowerCase();
-    const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/.exec(v);
-    if (!m) return showError(true);
-    const full = '#' + (m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1]);
-    pick(full);
-  }
-  async function pick(value) {
-    showError(false);
-    try {
-      await save(() => updatePrefs({ accent: value }), value ? 'Accent colour updated' : 'Accent colour: theme default');
-    } catch {
-      return; // save() has said what went wrong
-    }
-    chosen = value;
-    paint();
-  }
-  function paint() {
-    const custom = chosen && !ACCENT_SWATCHES.some((s) => s.hex === chosen);
-    def.setAttribute('aria-pressed', String(!chosen));
-    for (const b of swatches) {
-      b.style.setProperty('--sw', clampAccent(b.dataset.hex, scheme));
-      b.style.setProperty('--sw-ink', onAccent(clampAccent(b.dataset.hex, scheme)));
-      b.setAttribute('aria-pressed', String(b.dataset.hex === chosen));
-    }
-    if (custom && document.activeElement !== hex) hex.value = chosen;
-    preview.style.setProperty('--sw', custom ? clampAccent(chosen, scheme) : 'transparent');
-    preview.classList.toggle('is-empty', !custom);
-  }
-  const hintText = (id) => (themes.find((t) => t.id === id)?.artworkTint ? 'Used when a title has no artwork to take its colour from. ' : '') + 'Each colour is adjusted so it stays readable in this theme.';
-  const hint = h('p', { class: 'hint' }, hintText(themeId));
-  paint();
-  const el = h(
-    'div',
-    { class: 'field accent-picker' },
-    h('p', { class: 'field-label', id: labelId }, 'Accent colour'),
-    hint,
-    h('div', { class: 'accent-swatches', role: 'group', 'aria-labelledby': labelId }, def, swatches),
-    h('div', { class: 'accent-custom' }, h('label', { for: hexId, class: 'field-label' }, 'Custom…'), preview, hex, apply),
-    error,
-  );
-  return {
-    el,
-    repaint(id) {
-      scheme = schemeOf(id);
-      hint.textContent = hintText(id);
-      paint();
-    },
-  };
-}
-
-// ---------------- Profile ----------------
-async function profileTab(el) {
-  const user = state.user;
-  const profile = state.profile;
-  const prefs = profile.prefs || {};
-  // The server's default theme first (Orbit, normally); the rest as the server lists them.
-  const themes = [...state.themes].sort((a, b) => (b.id === state.status.defaultTheme) - (a.id === state.status.defaultTheme));
-  const current = prefs.theme || state.status.defaultTheme;
-
-  const themeGrid = rovingRadios(h('div', { class: 'theme-grid', role: 'radiogroup', 'aria-label': 'Theme' }));
-  for (const t of themes) {
-    const p = t.preview || {};
-    const selected = t.id === current;
-    themeGrid.append(
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'theme-card',
-          role: 'radio',
-          'aria-checked': String(selected),
-          onClick: async () => {
-            await save(() => updatePrefs({ theme: t.id }), `Theme: ${t.name}`);
-            accent.repaint(t.id);
-            for (const c of themeGrid.children) c.setAttribute('aria-checked', String(c === themeGrid.children[themes.indexOf(t)]));
-          },
-        },
-        h(
-          'span',
-          { class: 'theme-swatch', style: { '--sw-bg': p.background || '#111', '--sw-surface': p.surface || '#222', '--sw-accent': p.accent || '#f60' } },
-          h('span', { class: `sw-nav sw-${t.layout}` }),
-          h('span', { class: 'sw-card' }),
-          h('span', { class: 'sw-card' }),
-          h('span', { class: 'sw-card' }),
-        ),
-        h('span', { class: 'theme-name' }, t.name),
-        h('span', { class: 'theme-desc' }, t.description),
-      ),
-    );
-  }
-
-  const accent = accentPicker(prefs, themes, current);
-
-  const quality = select(
-    [
-      ['original', 'Original (best)'],
-      ['1080', '1080p'],
-      ['720', '720p — good for remote/mobile'],
-      ['480', '480p — low bandwidth'],
-    ],
-    prefs.quality || 'original',
-  );
-  quality.addEventListener('change', () => save(() => updatePrefs({ quality: quality.value })));
-  const subSize = select(
-    [
-      [0.8, 'Small'],
-      [1, 'Medium'],
-      [1.3, 'Large'],
-      [1.7, 'Extra large'],
-    ],
-    prefs.subtitleSize || 1,
-  );
-  subSize.addEventListener('change', () => save(() => updatePrefs({ subtitleSize: Number(subSize.value) })));
-  const subLang = h('input', { value: prefs.subtitleLanguage || '', placeholder: 'e.g. en', maxlength: 3, size: 6 });
-  subLang.addEventListener('change', () => save(() => updatePrefs({ subtitleLanguage: subLang.value.trim().toLowerCase() || null })));
-  const audioLang = h('input', { value: prefs.audioLanguage || '', placeholder: 'e.g. en', maxlength: 3, size: 6 });
-  audioLang.addEventListener('change', () => save(() => updatePrefs({ audioLanguage: audioLang.value.trim().toLowerCase() || null })));
-
-  const displayName = h('input', { value: user.displayName, maxlength: 40, autocomplete: 'nickname' });
-  displayName.addEventListener('change', () =>
-    save(async () => {
-      state.user = (await api.patch('/api/me', { displayName: displayName.value })).user;
-    }),
-  );
-
-  const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true });
-  const next = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 });
-  const confirm = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 8 });
-  const pwForm = h('form', { class: 'stack' }, field('Current password', cur), field('New password', next, 'At least 8 characters.'), field('Confirm new password', confirm), button('Change password', { type: 'submit', variant: 'secondary' }));
-  pwForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (next.value !== confirm.value) return toast("New passwords don't match", { type: 'error' });
-    await save(() => api.post('/api/me/password', { current: cur.value, password: next.value }), 'Password changed. Other devices were signed out.');
-    pwForm.reset();
-  });
-
-  el.append(
-    section(
-      'Appearance',
-      themeGrid,
-      accent.el,
-      toggle('Reduce motion', prefs.reduceMotion, (v) => save(() => updatePrefs({ reduceMotion: v })), { hint: 'Nothing grows, slides or zooms. Fades stay, so you can still see what changed.' }),
-      pillChoice('Glass', [['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']], document.documentElement.dataset.glass || 'tinted', (v) => save(() => updatePrefs({ glass: v, reduceEffects: null })), { hint: 'How see-through menus and panels are. Solid is easiest to read and fastest on TVs.' }),
-      document.documentElement.style.colorScheme === 'light' ? null : toggle('True black (for OLED screens)', oledMode(prefs, themes.find((t) => t.id === current) || { colorScheme: 'dark' }), (v) => save(() => updatePrefs({ oled: v })), { hint: 'A black page with thin edges on panels. Saves power on OLED TVs and phones.' }),
-      toggle('More contrast', document.documentElement.dataset.contrast === 'more', (v) => save(() => updatePrefs({ contrast: v ? 'more' : 'normal' })), { hint: 'Stronger text, solid panels and clear edges on buttons and cards.' }),
-      pillChoice('Text size', [[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']], prefs.textScale || 1, (v) => save(() => updatePrefs({ textScale: v })), { hint: 'Makes the words bigger everywhere in Atomix.' }),
-      toggle('Play previews on cards', prefs.cardPreviews !== false, (v) => save(() => updatePrefs({ cardPreviews: v })), { hint: 'After a moment on a title, a few silent seconds of it play on the card. Never on kids profiles or with Reduce motion on.' }),
-    ),
-    section(
-      'Playback',
-      h('div', { class: 'form-grid' }, field('Default quality', quality, 'Lower quality converts video on the server to save bandwidth.'), field('Subtitle size', subSize), field('Preferred subtitle language', subLang, 'Two-letter code. Leave empty to only show forced subtitles.'), field('Preferred audio language', audioLang)),
-      toggle('Play the next episode automatically', prefs.autoplayNext !== false, (v) => save(() => updatePrefs({ autoplayNext: v }))),
-      toggle('Skip intros automatically', prefs.skipIntros === true, (v) => save(() => updatePrefs({ skipIntros: v })), { hint: 'You can still choose Watch it when it skips.' }),
-    ),
-    menuCard(),
-    homeCard(),
-    listeningCard(prefs),
-    statsCard(),
-    musicAppsCard(),
-    scrobblingCard(),
-    state.status?.quickConnect ? quickConnectCard() : null,
-    installCard(),
-    isKidsProfile()
-      ? section('Profile', h('div', { class: 'profile-line' }, avatar(profile, 48), h('div', {}, h('strong', {}, profile.name), h('p', { class: 'muted' }, 'Kids profile'))), h('div', { class: 'actions' }, button('Switch profile', { icon: 'users', href: '#/profiles' })))
-      : section(
-          'Account',
-          h('div', { class: 'form-grid' }, field('Display name', displayName), h('div', {}, h('p', { class: 'muted' }, `Signed in as ${user.username} (${user.role}) · watching as ${profile.name}`), h('div', { class: 'actions' }, button('Switch profile', { icon: 'users', variant: 'ghost', href: '#/profiles' }), button('Sign out', { icon: 'logout', variant: 'ghost', onClick: signOut })))),
-          h('h3', {}, 'Change password'),
-          pwForm,
-        ),
-  );
-}
-
-// ---------------- Listening (v0.22): audiobooks and podcasts skip back and forward by these ----------------
-function listeningCard(prefs) {
-  const pick = (values, current, key, label) => {
-    const sel = h('select', {}, values.map((v) => h('option', { value: String(v), selected: v === current }, `${v} seconds`)));
-    sel.addEventListener('change', () => save(() => updatePrefs({ [key]: Number(sel.value) })));
-    return field(label, sel);
-  };
-  return section(
-    'Listening',
-    h('p', { class: 'muted' }, 'For audiobooks and podcasts: the skip buttons, J and L, and Left and Right on the player bar.'),
-    h('div', { class: 'form-grid' }, pick([5, 10, 15, 30, 45, 60], prefs.spokenBack ?? 15, 'spokenBack', 'Skip back'), pick([10, 15, 30, 45, 60, 90, 120], prefs.spokenForward ?? 30, 'spokenForward', 'Skip forward')),
-    // v0.28: even volume for music.
-    toggle('Even out volume between songs', prefs.levelVolume !== false, (v) => save(() => updatePrefs({ levelVolume: v })), { hint: 'Quiet and loud songs play at about the same volume. Not on iPhone or iPad.' }),
-  );
 }
 
 // ---------------- Profiles ----------------
@@ -1161,4 +898,4 @@ async function liveTab(el) {
 }
 
 /** Today's tab functions by tab id: (el) → Promise<cleanup | void>. A tab that moves to Preact leaves this list. */
-export const OLD = { profile: profileTab, profiles: profilesTab, dashboard: dashboardTab, libraries: librariesTab, users: usersTab, plugins: pluginsTab, live: liveTab, activity: activityTab, server: serverTab };
+export const OLD = { profiles: profilesTab, dashboard: dashboardTab, libraries: librariesTab, users: usersTab, plugins: pluginsTab, live: liveTab, activity: activityTab, server: serverTab };

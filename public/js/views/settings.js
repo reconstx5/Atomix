@@ -6,26 +6,28 @@ import { html, useState, useRef, useCallback, useLayoutEffect, useAppState } fro
 import { Button, EmptyState, Icon } from '../ui/basics.js';
 import { h } from '../dom.js';
 import { toast } from '../components.js';
-import { visibleTabs, pickTab, loadProblem, LoadProblem, WHAT } from '../settings-rules.js';
+import { visibleTabs, pickTab, loadProblem, LoadProblem, WHAT, isNetworkFailure } from '../settings-rules.js';
 import { isModuleMismatch } from '../offline/recover.js';
 import { OLD } from './settings-old.js';
+import * as profileTab from './settings-profile.js';
 import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, liveAllowed } from '../app.js';
 
 /**
  * The tabs that have moved: TAB[id] = { loadTab, Tab }. loadTab() → Promise<data> fetches what must be there when the
  * tab shows; Tab({ data, reload }) draws it, and reload() → Promise<void> fetches again and redraws in place.
  */
-export const TAB = {};
+export const TAB = {
+  profile: { loadTab: profileTab.loadTab, Tab: profileTab.Tab },
+};
 
-const NO_SERVER = "Can't reach the Atomix server. Check it's still running, then try again.";
-// What a tab's sentence names (WHAT knows Household as "household"; the Profile tab loads nothing of its own).
-const whatOf = (id) => WHAT[id === 'profiles' ? 'household' : id] ?? 'your profile';
+// What a tab's sentence names (WHAT knows Household as "household"). The Profile tab has none: it loads nothing of its
+// own, so a failure there is a fault in the page, and the router's own page shows it.
+const whatOf = (id) => WHAT[id === 'profiles' ? 'household' : id];
 
 /** The sentence for a failed load; a failure that is neither the server's answer nor the network is also logged. */
-function problemOf(err, id) {
-  const sentence = loadProblem(err, whatOf(id));
-  if (!(err instanceof LoadProblem) && typeof err?.status !== 'number' && sentence !== NO_SERVER) console.error(err);
-  return sentence;
+function problemOf(err, what) {
+  if (!(err instanceof LoadProblem) && typeof err?.status !== 'number' && !isNetworkFailure(err)) console.error(err);
+  return loadProblem(err, what);
 }
 
 export async function load(params) {
@@ -43,7 +45,9 @@ export async function load(params) {
     return { tabId: tab.id, hosted: { el, leave: typeof leave === 'function' ? leave : null } };
   } catch (err) {
     if (isModuleMismatch(err)) throw err; // two versions of Atomix's files: the router's recovery reloads them
-    return { tabId: tab.id, problem: problemOf(err, tab.id) };
+    const what = whatOf(tab.id);
+    if (!what) throw err; // a tab with nothing of its own to load: "Something went wrong", as before
+    return { tabId: tab.id, problem: problemOf(err, what) };
   }
 }
 
@@ -107,7 +111,9 @@ function MovedTab({ tab, id, first }) {
       const next = await tab.loadTab();
       if (alive.current && n === latest.current) setData(() => next);
     } catch (err) {
-      if (alive.current && n === latest.current) toast(problemOf(err, id), { type: 'error' });
+      const what = whatOf(id);
+      if (!what) console.error(err); // a tab with nothing of its own to load has nothing to say here
+      else if (alive.current && n === latest.current) toast(problemOf(err, what), { type: 'error' });
     }
   }, []);
   return html`<${tab.Tab} data=${data} reload=${reload} />`;

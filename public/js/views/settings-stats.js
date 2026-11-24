@@ -1,58 +1,86 @@
-// Stats: Settings → Profile's card (this profile's hours, top lists and the day × hour grid) and Dashboard → Household
-// (every profile's hours, for admins).
+// Stats: Settings → Profile's card (this profile's hours, top lists and the day × hour grid, a component) and
+// Dashboard → Household (every profile's hours, for admins; still built as elements for the Dashboard tab).
+import { html, useState, useRef, useEffect } from '../ui.js';
+import { useRovingRadios } from '../ui/forms.js';
 import { api } from '../api.js';
-import { h, clear, append } from '../dom.js';
-import { rovingRadios } from '../components.js';
+import { h, clear } from '../dom.js';
+import { useLatest } from './settings-save.js';
 
 const RANGES = [['week', 'This week'], ['month', 'This month'], ['year', 'This year']];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const hourName = (hr) => `${hr % 12 || 12} ${hr < 12 ? 'AM' : 'PM'}`;
 const hoursText = (n) => `${n} ${n === 1 ? 'hour' : 'hours'}`;
 
-export function statsCard() {
-  let range = 'week';
-  const body = h('div', { class: 'stack' });
-  const radios = RANGES.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: 'chip-radio', 'aria-checked': String(v === range), dataset: { v }, onClick: () => pick(v) }, label));
-  const group = rovingRadios(h('div', { role: 'radiogroup', class: 'smart-media', 'aria-label': 'Stats for' }, radios));
-  function pick(v) {
-    range = v;
-    for (const r of radios) r.setAttribute('aria-checked', String(r.dataset.v === v));
-    load();
+/**
+ * This profile's stats for a range. Each pick asks again; until the answer comes the last one stays, and an answer
+ * for an earlier pick (or after the card has gone) is dropped.
+ */
+export function StatsCard() {
+  const [range, setRange] = useState('week');
+  const [shown, setShown] = useState(null); // { range, stats } or { error }
+  const group = useRef(null);
+  useRovingRadios(group);
+  const ask = useLatest();
+  function load(r) {
+    const current = ask();
+    // The zone by name, so each play is placed at its own date's offset (summer time); the offset as a fallback.
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    api
+      .get(`/api/me/stats?range=${r}&tz=${new Date().getTimezoneOffset()}&zone=${encodeURIComponent(zone)}`)
+      .then((stats) => current() && setShown({ range: r, stats }))
+      .catch((err) => current() && setShown({ error: err.message }));
   }
-  const list = (title, items) =>
-    h('div', { class: 'stats-top' }, h('h3', {}, title), items.length ? h('ol', {}, items.map((t) => h('li', {}, h('a', { href: `#/item/${t.id}` }, t.title), h('span', { class: 'muted' }, ` · ${t.plays} ${t.plays === 1 ? 'play' : 'plays'}`)))) : h('p', { class: 'muted' }, 'Nothing yet.'));
-  async function load() {
-    let s;
-    try {
-      // The zone by name, so each play is placed at its own date's offset (summer time); the offset as a fallback.
-      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      s = await api.get(`/api/me/stats?range=${range}&tz=${new Date().getTimezoneOffset()}&zone=${encodeURIComponent(zone)}`);
-    } catch (err) {
-      clear(body).append(h('p', { class: 'form-error' }, err.message));
-      return;
-    }
-    const label = RANGES.find((r) => r[0] === range)[1].toLowerCase();
-    const max = Math.max(0.0001, ...s.grid.flat());
-    const grid = h(
-      'div',
-      { class: 'table-wrap stats-grid-wrap' },
-      h(
-        'table',
-        { class: 'stats-grid' },
-        h('caption', { class: 'visually-hidden' }, `When you watched and listened, ${label}`),
-        h('tbody', {}, s.grid.map((day, d) => h('tr', {}, h('th', { scope: 'row' }, DAYS[d]), day.map((v, hr) => h('td', { style: { '--level': String(v / max) } }, h('span', { class: 'visually-hidden' }, `${DAYS[d]} ${hourName(hr)}: ${hoursText(v)}`)))))),
-      ),
-    );
-    const nothing = !s.watchedHours && !s.listenedHours;
-    append(clear(body), [
-      h('div', { class: 'stats-numbers' }, h('p', {}, h('strong', {}, String(s.watchedHours)), ` ${s.watchedHours === 1 ? 'hour' : 'hours'} watched`), h('p', {}, h('strong', {}, String(s.listenedHours)), ` ${s.listenedHours === 1 ? 'hour' : 'hours'} listened`)),
-      nothing ? h('p', { class: 'muted' }, `Nothing played yet ${label}.`) : null,
-      h('div', { class: 'stats-lists' }, list('Films', s.topFilms), list('Shows', s.topShows), list('Artists', s.topArtists), list('Songs', s.topSongs)),
-      grid,
-    ]); // append() skips the empty line when something was played (Element.append would write "null")
-  }
-  load();
-  return h('section', { class: 'panel stats-card' }, h('h2', {}, 'Stats'), group, body);
+  useEffect(() => load('week'), []);
+  const pick = (v) => {
+    setRange(v);
+    load(v);
+  };
+  return html`<section class="panel stats-card">
+    <h2>Stats</h2>
+    <div role="radiogroup" class="smart-media" aria-label="Stats for" ref=${group}>
+      ${RANGES.map(([v, label]) => html`<button key=${v} type="button" role="radio" class="chip-radio" aria-checked=${String(v === range)} data-v=${v} onClick=${() => pick(v)}>${label}</button>`)}
+    </div>
+    <div class="stack">${shown?.error ? html`<p class="form-error">${shown.error}</p>` : shown ? html`<${Stats} range=${shown.range} s=${shown.stats} />` : null}</div>
+  </section>`;
+}
+
+function TopList({ title, items }) {
+  return html`<div class="stats-top">
+    <h3>${title}</h3>
+    ${items.length
+      ? html`<ol>${items.map((t) => html`<li><a href=${`#/item/${t.id}`}>${t.title}</a><span class="muted">${` · ${t.plays} ${t.plays === 1 ? 'play' : 'plays'}`}</span></li>`)}</ol>`
+      : html`<p class="muted">Nothing yet.</p>`}
+  </div>`;
+}
+
+function Stats({ range, s }) {
+  const label = RANGES.find((r) => r[0] === range)[1].toLowerCase();
+  const max = Math.max(0.0001, ...s.grid.flat());
+  const nothing = !s.watchedHours && !s.listenedHours;
+  return [
+    html`<div class="stats-numbers">
+      <p><strong>${String(s.watchedHours)}</strong>${` ${s.watchedHours === 1 ? 'hour' : 'hours'} watched`}</p>
+      <p><strong>${String(s.listenedHours)}</strong>${` ${s.listenedHours === 1 ? 'hour' : 'hours'} listened`}</p>
+    </div>`,
+    nothing ? html`<p class="muted">${`Nothing played yet ${label}.`}</p>` : null,
+    html`<div class="stats-lists">
+      <${TopList} title="Films" items=${s.topFilms} />
+      <${TopList} title="Shows" items=${s.topShows} />
+      <${TopList} title="Artists" items=${s.topArtists} />
+      <${TopList} title="Songs" items=${s.topSongs} />
+    </div>`,
+    html`<div class="table-wrap stats-grid-wrap">
+      <table class="stats-grid">
+        <caption class="visually-hidden">${`When you watched and listened, ${label}`}</caption>
+        <tbody>
+          ${s.grid.map(
+            (day, d) =>
+              html`<tr><th scope="row">${DAYS[d]}</th>${day.map((v, hr) => html`<td style=${{ '--level': String(v / max) }}><span class="visually-hidden">${`${DAYS[d]} ${hourName(hr)}: ${hoursText(v)}`}</span></td>`)}</tr>`,
+          )}
+        </tbody>
+      </table>
+    </div>`,
+  ];
 }
 
 export function householdSection() {

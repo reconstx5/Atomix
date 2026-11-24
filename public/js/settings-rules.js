@@ -75,13 +75,17 @@ export const WHAT = {
   server: 'the server settings',
 };
 
+/** Whether a failure is the network's (the request never got an answer): a fetch TypeError with no status. */
+export function isNetworkFailure(err) {
+  return typeof err?.status !== 'number' && err instanceof TypeError && /fetch|network|load failed/i.test(err.message);
+}
+
 /** The sentence a tab shows when its load failed. `what` is one of WHAT's values. */
 export function loadProblem(err, what) {
   const didntGet = `Atomix didn't get ${what} from the server. Try again in a moment.`;
   if (err instanceof LoadProblem) return didntGet;
-  const hasStatus = typeof err?.status === 'number';
-  if (!hasStatus && err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) return "Can't reach the Atomix server. Check it's still running, then try again.";
-  if (hasStatus) return err.message;
+  if (isNetworkFailure(err)) return "Can't reach the Atomix server. Check it's still running, then try again.";
+  if (typeof err?.status === 'number') return err.message;
   return didntGet;
 }
 

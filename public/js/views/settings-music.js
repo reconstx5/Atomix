@@ -1,11 +1,24 @@
 // Settings → Profile: Apps (app passwords for Subsonic and Jellyfin apps) and Scrobbling (ListenBrainz, Last.fm); and the
 // Last.fm fields of Settings → Server. Every profile has its own (Kids included); none of it shows another profile's.
+import { html, useState, useRef, useEffect, useLayoutEffect } from '../ui.js';
+import { Button } from '../ui/basics.js';
+import { Field } from '../ui/forms.js';
 import { api } from '../api.js';
-import { h, clear, timeAgo } from '../dom.js';
-import { button, toast, announce, field } from '../components.js';
+import { h, timeAgo } from '../dom.js';
+import { toast, announce, field } from '../components.js';
+import { useLatest } from './settings-save.js';
 
-const panel = (cls, title, ...children) => h('section', { class: `panel ${cls}` }, h('h2', {}, title), children);
 const when = (ms) => (ms ? timeAgo(ms) : null);
+
+/**
+ * A form's error line: `[error, say, hide]`; `say(text)` shows it, `hide()` hides it and keeps its words (as the
+ * element did), so the line is drawn the same in every state.
+ */
+function useFormError() {
+  const [error, setError] = useState({ text: '', hidden: true });
+  return [error, (text) => setError({ text, hidden: false }), () => setError((e) => (e.hidden ? e : { ...e, hidden: true }))];
+}
+const FormError = ({ error }) => html`<p class="form-error" role="alert" hidden=${error.hidden}>${error.text}</p>`;
 
 /** Copy text; when the browser won't, select it so the person can copy it themselves. */
 async function copy(text, el, done = 'Password copied') {
@@ -22,183 +35,184 @@ async function copy(text, el, done = 'Password copied') {
   }
 }
 
-export function musicAppsCard() {
-  const list = h('ul', { class: 'app-list', role: 'list' });
-  const made = h('div', { class: 'app-made' });
-  const name = h('input', { type: 'text', name: 'appName', maxlength: '60', autocomplete: 'off', placeholder: 'Symfonium on my phone' });
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+/**
+ * Settings → Profile → Apps: make an app password (shown once), and the list of them, each with Revoke (asked inline,
+ * Escape cancels). The list loads itself; an answer after the card has gone, or after a later load, is dropped.
+ */
+export function MusicAppsCard() {
+  const [list, setList] = useState(null); // { rows, focus } or { error }; focus: the data-key to focus once drawn
+  const [made, setMade] = useState(null); // the password just made: { m, focus }
+  const [error, say, hide] = useFormError();
+  const name = useRef(null);
+  const listEl = useRef(null);
+  const madeEl = useRef(null);
+  const secret = useRef(null);
+  const jellyfin = useRef(null);
+  const ask = useLatest();
 
-  async function load(focusKey = null) {
+  async function load(focus = null) {
+    const current = ask();
     let rows;
     try {
       rows = await api.get('/api/me/app-passwords');
     } catch (err) {
-      clear(list).append(h('li', { class: 'muted' }, err.message));
+      if (current()) setList({ error: err.message });
       return;
     }
-    clear(list).append(...(rows.length ? rows.map(row) : [h('li', { class: 'muted app-none' }, 'No app passwords yet.')]));
-    if (focusKey) (list.querySelector(`[data-key="${focusKey}"]`) || name).focus();
+    if (current()) setList({ rows, focus });
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  // After a revoke: the next row's Revoke, else the one before, else the name field.
+  useLayoutEffect(() => {
+    if (list?.focus) (listEl.current.querySelector(`[data-key="${list.focus}"]`) || name.current).focus();
+  }, [list]);
+  // After making a password: its first Copy button.
+  useLayoutEffect(() => {
+    if (made?.focus) madeEl.current.querySelector('button')?.focus();
+  }, [made]);
+
+  async function revoked(p, li) {
+    toast(`Revoked ${p.name}`);
+    announce(`Revoked ${p.name}`);
+    const next = li.nextElementSibling?.querySelector('[data-key]')?.dataset.key || li.previousElementSibling?.querySelector('[data-key]')?.dataset.key;
+    await load(next || 'none');
   }
 
-  function row(p) {
-    const actions = h('div', { class: 'actions' });
-    const revoke = button('Revoke', { variant: 'ghost', attrs: { class: 'btn btn-ghost', 'data-key': `revoke:${p.id}`, 'aria-label': `Revoke ${p.name}` }, onClick: () => ask() });
-    actions.append(revoke);
-    function ask() {
-      const no = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Cancel');
-      const yes = h('button', { type: 'button', class: 'btn btn-danger' }, 'Revoke');
-      const box = h('div', { class: 'app-confirm', role: 'group', 'aria-label': `Revoke ${p.name}?` }, h('p', {}, `Revoke ${p.name}? That app will be signed out.`), h('div', { class: 'actions' }, no, yes));
-      no.addEventListener('click', () => {
-        actions.replaceChildren(revoke);
-        revoke.focus();
-      });
-      box.addEventListener('keydown', (e) => e.key === 'Escape' && (e.stopPropagation(), no.click()));
-      yes.addEventListener('click', async () => {
-        yes.disabled = true;
-        try {
-          await api.del(`/api/me/app-passwords/${p.id}`);
-          toast(`Revoked ${p.name}`);
-          announce(`Revoked ${p.name}`);
-          const next = li.nextElementSibling?.querySelector('[data-key]')?.dataset.key || li.previousElementSibling?.querySelector('[data-key]')?.dataset.key;
-          await load(next || 'none');
-        } catch (err) {
-          yes.disabled = false;
-          toast(err.message, { type: 'error' });
-        }
-      });
-      actions.replaceChildren(box);
-      no.focus();
+  async function makePassword(e) {
+    e.preventDefault();
+    hide();
+    try {
+      const m = await api.post('/api/me/app-passwords', { name: name.current.value });
+      name.current.value = '';
+      setMade({ m, focus: false });
+      await load();
+      setMade({ m, focus: true });
+    } catch (err) {
+      say(err.message);
+      name.current.focus();
     }
-    const li = h('li', { class: 'app-row' }, h('div', {}, h('strong', {}, p.name), h('span', { class: 'muted small' }, p.lastUsedAt ? `Last used ${when(p.lastUsedAt)}` : 'Not used yet')), actions);
-    return li;
   }
 
-  const form = h(
-    'form',
-    {
-      class: 'app-new',
-      onSubmit: async (e) => {
-        e.preventDefault();
-        error.hidden = true;
-        try {
-          const m = await api.post('/api/me/app-passwords', { name: name.value });
-          name.value = '';
-          const value = h('code', { class: 'secret-value' }, m.secret);
-          const jellyfin = h('code', {}, m.jellyfin);
-          clear(made).append(
-            h(
-              'div',
-              { class: 'app-secret', role: 'status' },
-              h('dl', {}, h('dt', {}, 'Server'), h('dd', {}, h('code', {}, m.server)), h('dt', {}, 'Jellyfin address'), h('dd', {}, jellyfin), h('dt', {}, 'Username'), h('dd', {}, h('code', {}, m.username)), h('dt', {}, 'Password'), h('dd', {}, value)),
-              h('p', { class: 'muted small' }, 'This password is shown once.'),
-              h('p', { class: 'muted small' }, `In Infuse, add a Jellyfin server with the address ${m.jellyfin}, your username ${m.username} and this password. Music apps use the address ${m.server}.`),
-              h(
-                'div',
-                { class: 'actions' },
-                button('Copy password', { icon: 'check', variant: 'secondary', onClick: () => copy(m.secret, value) }),
-                button('Copy Jellyfin address', { icon: 'check', variant: 'secondary', onClick: () => copy(m.jellyfin, jellyfin, 'Address copied') }),
-              ),
-            ),
-          );
-          await load();
-          made.querySelector('button')?.focus();
-        } catch (err) {
-          error.textContent = err.message;
-          error.hidden = false;
-          name.focus();
-        }
-      },
-    },
-    error,
-    h('div', { class: 'inline-fields' }, field('Name', name), button('Make password', { type: 'submit', variant: 'primary', icon: 'plus' })),
-  );
-  load();
-  return panel(
-    'music-apps',
-    'Apps',
-    h('p', { class: 'muted' }, 'Sign in to other apps with an app password. Music apps such as Symfonium, Amperfy or play:Sub use it as a Subsonic server. Infuse uses it as a Jellyfin server. Each app gets its own password, and revoking one signs that app out.'),
-    form,
-    made,
-    list,
-  );
+  const m = made?.m;
+  return html`<section class="panel music-apps">
+    <h2>Apps</h2>
+    <p class="muted">Sign in to other apps with an app password. Music apps such as Symfonium, Amperfy or play:Sub use it as a Subsonic server. Infuse uses it as a Jellyfin server. Each app gets its own password, and revoking one signs that app out.</p>
+    <form class="app-new" onSubmit=${makePassword}>
+      <${FormError} error=${error} />
+      <div class="inline-fields">
+        <${Field} label="Name"><input type="text" name="appName" maxlength="60" autocomplete="off" placeholder="Symfonium on my phone" ref=${name} /><//>
+        <${Button} label="Make password" type="submit" variant="primary" icon="plus" />
+      </div>
+    </form>
+    <div class="app-made" ref=${madeEl}>
+      ${m
+        ? html`<div class="app-secret" role="status">
+            <dl>
+              <dt>Server</dt><dd><code>${m.server}</code></dd>
+              <dt>Jellyfin address</dt><dd><code ref=${jellyfin}>${m.jellyfin}</code></dd>
+              <dt>Username</dt><dd><code>${m.username}</code></dd>
+              <dt>Password</dt><dd><code class="secret-value" ref=${secret}>${m.secret}</code></dd>
+            </dl>
+            <p class="muted small">This password is shown once.</p>
+            <p class="muted small">${`In Infuse, add a Jellyfin server with the address ${m.jellyfin}, your username ${m.username} and this password. Music apps use the address ${m.server}.`}</p>
+            <div class="actions">
+              <${Button} label="Copy password" icon="check" variant="secondary" onClick=${() => copy(m.secret, secret.current)} />
+              <${Button} label="Copy Jellyfin address" icon="check" variant="secondary" onClick=${() => copy(m.jellyfin, jellyfin.current, 'Address copied')} />
+            </div>
+          </div>`
+        : null}
+    </div>
+    <ul class="app-list" role="list" ref=${listEl}>
+      ${list?.error
+        ? html`<li class="muted">${list.error}</li>`
+        : list?.rows.length
+          ? list.rows.map((p) => html`<${AppRow} key=${p.id} p=${p} onRevoked=${revoked} />`)
+          : list
+            ? html`<li class="muted app-none">No app passwords yet.</li>`
+            : null}
+    </ul>
+  </section>`;
 }
 
-export function scrobblingCard() {
-  const body = h('div', { class: 'stack' });
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const fail = (err) => {
-    error.textContent = err.message;
-    error.hidden = false;
+/** One app password: its name, when it was last used, and Revoke (which asks first, in the row). */
+function AppRow({ p, onRevoked }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const li = useRef(null);
+  const actions = useRef(null);
+  const moveFocus = useRef(false); // after the question opens or closes, not on the first draw
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    actions.current.querySelector('button')?.focus(); // Cancel when asking, Revoke when not
+  }, [asking]);
+  const toggleAsk = (on) => {
+    moveFocus.current = true;
+    setAsking(on);
   };
-
-  const lastLine = (s) => [s.lastOk ? `Last sent ${when(s.lastOk)}` : null, s.lastError && !s.stopped ? s.lastError : null].filter(Boolean).join(' · ');
-
-  async function load() {
-    let st;
+  async function revoke() {
+    setBusy(true);
     try {
-      st = await api.get('/api/me/scrobblers');
+      await api.del(`/api/me/app-passwords/${p.id}`);
+      await onRevoked(p, li.current);
     } catch (err) {
-      return fail(err);
+      setBusy(false);
+      toast(err.message, { type: 'error' });
     }
-    const lbs = st.services.find((x) => x.service === 'listenbrainz');
-    const lfs = st.services.find((x) => x.service === 'lastfm');
-    const token = h('input', { type: 'password', name: 'lbToken', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'ListenBrainz user token' });
-    const lbRow = h(
-      'div',
-      { class: 'scrobble-row listenbrainz-row' },
-      h('h3', {}, 'ListenBrainz'),
-      lbs.connected && !lbs.stopped
-        ? h('div', { class: 'inline-fields' }, h('p', {}, `Connected${lbs.username ? ` as ${lbs.username}` : ''}`), button('Disconnect', { variant: 'ghost', onClick: () => disconnect('listenbrainz') }))
-        : h(
-            'form',
-            {
-              class: 'inline-fields',
-              onSubmit: async (e) => {
-                e.preventDefault();
-                error.hidden = true;
-                try {
-                  await api.put('/api/me/scrobblers/listenbrainz', { token: token.value });
-                  toast('Connected to ListenBrainz');
-                  await load();
-                } catch (err) {
-                  fail(err);
-                  token.focus();
-                }
-              },
-            },
-            lbs.stopped ? h('p', { class: 'rec-warn' }, 'Connect again') : null,
-            field('User token', token, 'From listenbrainz.org → Settings → User token.'),
-            button('Connect', { type: 'submit', variant: 'primary' }),
-          ),
-      lastLine(lbs) ? h('p', { class: 'muted small' }, lastLine(lbs)) : null,
-    );
-    const lfRow = h(
-      'div',
-      { class: 'scrobble-row lastfm-row' },
-      h('h3', {}, 'Last.fm'),
-      !st.lastfmReady
-        ? h('p', { class: 'muted' }, 'An admin needs to add a Last.fm API key first (Settings → Server).')
-        : lfs.connected && !lfs.stopped
-          ? h('div', { class: 'inline-fields' }, h('p', {}, `Connected${lfs.username ? ` as ${lfs.username}` : ''}`), button('Disconnect', { variant: 'ghost', onClick: () => disconnect('lastfm') }))
-          : h(
-              'div',
-              { class: 'inline-fields' },
-              lfs.stopped ? h('p', { class: 'rec-warn' }, 'Connect again') : null,
-              button('Connect to Last.fm', {
-                variant: 'primary',
-                onClick: async () => {
-                  try {
-                    location.href = (await api.post('/api/me/scrobblers/lastfm/start', {})).url;
-                  } catch (err) {
-                    fail(err);
-                  }
-                },
-              }),
-            ),
-      lastLine(lfs) ? h('p', { class: 'muted small' }, lastLine(lfs)) : null,
-    );
-    clear(body).append(lbRow, lfRow);
   }
+  const keyDown = (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    toggleAsk(false);
+  };
+  return html`<li class="app-row" ref=${li}>
+    <div><strong>${p.name}</strong><span class="muted small">${p.lastUsedAt ? `Last used ${when(p.lastUsedAt)}` : 'Not used yet'}</span></div>
+    <div class="actions" ref=${actions}>
+      ${asking
+        ? html`<div class="app-confirm" role="group" aria-label=${`Revoke ${p.name}?`} onKeyDown=${keyDown}>
+            <p>${`Revoke ${p.name}? That app will be signed out.`}</p>
+            <div class="actions">
+              <button type="button" class="btn btn-secondary" onClick=${() => toggleAsk(false)}>Cancel</button>
+              <button type="button" class="btn btn-danger" disabled=${busy} onClick=${revoke}>Revoke</button>
+            </div>
+          </div>`
+        : html`<${Button} label="Revoke" variant="ghost" attrs=${{ class: 'btn btn-ghost', 'data-key': `revoke:${p.id}`, 'aria-label': `Revoke ${p.name}` }} onClick=${() => toggleAsk(true)} />`}
+    </div>
+  </li>`;
+}
+
+const lastLine = (s) => [s.lastOk ? `Last sent ${when(s.lastOk)}` : null, s.lastError && !s.stopped ? s.lastError : null].filter(Boolean).join(' · ');
+
+/**
+ * Settings → Profile → Scrobbling: ListenBrainz (a user token) and Last.fm (its own sign-in page). Loads itself; an
+ * answer after the card has gone, or after a later load, is dropped. A failure says so above the services.
+ */
+export function ScrobblingCard() {
+  const [st, setSt] = useState(null);
+  const [error, say, hide] = useFormError();
+  const token = useRef(null);
+  const ask = useLatest();
+  const fail = (err) => say(err.message);
+  async function load() {
+    const current = ask();
+    let answer;
+    try {
+      answer = await api.get('/api/me/scrobblers');
+    } catch (err) {
+      if (current()) fail(err);
+      return;
+    }
+    if (current()) setSt(answer);
+  }
+  useEffect(() => {
+    // Back from Last.fm's sign-in page.
+    const q = new URLSearchParams(location.hash.split('?')[1] || '');
+    if (q.get('lastfm') === 'ok') toast('Connected to Last.fm', { type: 'success' });
+    if (q.get('lastfm') === 'failed') toast("Last.fm didn't connect. Try again.", { type: 'error' });
+    load();
+  }, []);
   async function disconnect(service) {
     try {
       await api.del(`/api/me/scrobblers/${service}`);
@@ -208,12 +222,65 @@ export function scrobblingCard() {
       fail(err);
     }
   }
-  // Back from Last.fm's sign-in page.
-  const q = new URLSearchParams(location.hash.split('?')[1] || '');
-  if (q.get('lastfm') === 'ok') toast('Connected to Last.fm', { type: 'success' });
-  if (q.get('lastfm') === 'failed') toast("Last.fm didn't connect. Try again.", { type: 'error' });
-  load();
-  return panel('scrobbling', 'Scrobbling', h('p', { class: 'muted' }, 'Send the songs you listen to — here and in music apps — to ListenBrainz or Last.fm.'), error, body);
+  async function connectListenBrainz(e) {
+    e.preventDefault();
+    hide();
+    try {
+      await api.put('/api/me/scrobblers/listenbrainz', { token: token.current.value });
+      toast('Connected to ListenBrainz');
+      await load();
+    } catch (err) {
+      fail(err);
+      token.current?.focus();
+    }
+  }
+  async function connectLastfm() {
+    try {
+      location.href = (await api.post('/api/me/scrobblers/lastfm/start', {})).url;
+    } catch (err) {
+      fail(err);
+    }
+  }
+  const connected = (s) => html`<div class="inline-fields"><p>${`Connected${s.username ? ` as ${s.username}` : ''}`}</p><${Button} label="Disconnect" variant="ghost" onClick=${() => disconnect(s.service)} /></div>`;
+  const last = (s) => (lastLine(s) ? html`<p class="muted small">${lastLine(s)}</p>` : null);
+  const lbs = st?.services.find((x) => x.service === 'listenbrainz');
+  const lfs = st?.services.find((x) => x.service === 'lastfm');
+  return html`<section class="panel scrobbling">
+    <h2>Scrobbling</h2>
+    <p class="muted">Send the songs you listen to — here and in music apps — to ListenBrainz or Last.fm.</p>
+    <${FormError} error=${error} />
+    <div class="stack">
+      ${st
+        ? [
+            html`<div key="lb" class="scrobble-row listenbrainz-row">
+              <h3>ListenBrainz</h3>
+              ${lbs.connected && !lbs.stopped
+                ? connected(lbs)
+                : html`<form class="inline-fields" onSubmit=${connectListenBrainz}>
+                    ${lbs.stopped ? html`<p class="rec-warn">Connect again</p>` : null}
+                    <${Field} label="User token" hint="From listenbrainz.org → Settings → User token.">
+                      <input type="password" name="lbToken" autocomplete="off" spellcheck=${false} aria-label="ListenBrainz user token" ref=${token} />
+                    <//>
+                    <${Button} label="Connect" type="submit" variant="primary" />
+                  </form>`}
+              ${last(lbs)}
+            </div>`,
+            html`<div key="lf" class="scrobble-row lastfm-row">
+              <h3>Last.fm</h3>
+              ${!st.lastfmReady
+                ? html`<p class="muted">An admin needs to add a Last.fm API key first (Settings → Server).</p>`
+                : lfs.connected && !lfs.stopped
+                  ? connected(lfs)
+                  : html`<div class="inline-fields">
+                      ${lfs.stopped ? html`<p class="rec-warn">Connect again</p>` : null}
+                      <${Button} label="Connect to Last.fm" variant="primary" onClick=${connectLastfm} />
+                    </div>`}
+              ${last(lfs)}
+            </div>`,
+          ]
+        : null}
+    </div>
+  </section>`;
 }
 
 /** Settings → Server: the Last.fm API account (saved with the rest of the server settings). */
@@ -231,30 +298,35 @@ export function lastfmFields(s) {
 }
 
 /** Settings → Profile → Quick Connect: type the code a TV shows to sign it in to this account. */
-export function quickConnectCard() {
-  const input = h('input', { type: 'text', name: 'qcCode', maxlength: '7', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters', class: 'code-input' });
-  input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '')));
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const form = h(
-    'form',
-    {
-      onSubmit: async (e) => {
-        e.preventDefault();
-        error.hidden = true;
-        try {
-          const r = await api.post('/api/quickconnect/approve', { code: input.value });
-          input.value = '';
-          toast(`Signed in ${r.device}`, { type: 'success' });
-          announce(`Signed in ${r.device}`);
-        } catch (err) {
-          error.textContent = err.message;
-          error.hidden = false;
-          input.select();
-        }
-      },
-    },
-    error,
-    h('div', { class: 'inline-fields' }, field('Code', input, 'The 6 letters and numbers the TV shows after Sign in with a code.'), button('Approve', { type: 'submit', variant: 'primary' })),
-  );
-  return panel('quick-connect', 'Quick Connect', h('p', { class: 'muted' }, 'Sign a TV or another screen in to this account without typing a password.'), form);
+export function QuickConnectCard() {
+  const input = useRef(null);
+  const [error, say, hide] = useFormError();
+  // Only letters and digits, in capitals, as it is typed (the field keeps what is typed: no value prop).
+  const tidy = (e) => (e.currentTarget.value = e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+  async function approve(e) {
+    e.preventDefault();
+    hide();
+    try {
+      const r = await api.post('/api/quickconnect/approve', { code: input.current.value });
+      input.current.value = '';
+      toast(`Signed in ${r.device}`, { type: 'success' });
+      announce(`Signed in ${r.device}`);
+    } catch (err) {
+      say(err.message);
+      input.current.select();
+    }
+  }
+  return html`<section class="panel quick-connect">
+    <h2>Quick Connect</h2>
+    <p class="muted">Sign a TV or another screen in to this account without typing a password.</p>
+    <form onSubmit=${approve}>
+      <${FormError} error=${error} />
+      <div class="inline-fields">
+        <${Field} label="Code" hint="The 6 letters and numbers the TV shows after Sign in with a code.">
+          <input type="text" name="qcCode" maxlength="7" autocomplete="off" spellcheck=${false} autocapitalize="characters" class="code-input" ref=${input} onInput=${tidy} />
+        <//>
+        <${Button} label="Approve" type="submit" variant="primary" />
+      </div>
+    </form>
+  </section>`;
 }
