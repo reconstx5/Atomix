@@ -1,0 +1,71 @@
+{
+ "S00-01": {
+  "public/css/app.css": 110,
+  "public/css/orbit.css": 10
+ },
+ "S00-02": {
+  "public/css/app.css": 515,
+  "public/css/orbit.css": 44
+ },
+ "S00-03": {
+  "public/css/app.css": 51,
+  "public/css/orbit.css": 12
+ },
+ "S00-04": {
+  "public/css/app.css": 104
+ },
+ "S00-05": {
+  "public/css/app.css": 36,
+  "public/css/orbit.css": 11
+ },
+ "S04-02": {
+  "public/js/app.js": 2,
+  "public/js/cast.js": 3,
+  "public/js/components.js": 1,
+  "public/js/lists.js": 2,
+  "public/js/music.js": 1,
+  "public/js/offline/downloader.js": 2,
+  "public/js/offline/ui.js": 1,
+  "public/js/rating.js": 1,
+  "public/js/reader/comic.js": 1,
+  "public/js/reader/epub.js": 1,
+  "public/js/settings-rules.js": 1,
+  "public/js/together.js": 1,
+  "public/js/ui/detail.js": 1,
+  "public/js/views/arrange-home.js": 1,
+  "public/js/views/auth.js": 2,
+  "public/js/views/edit-details.js": 5,
+  "public/js/views/guide.js": 1,
+  "public/js/views/item.js": 1,
+  "public/js/views/library-parts.js": 3,
+  "public/js/views/lists.js": 1,
+  "public/js/views/live.js": 1,
+  "public/js/views/player.js": 10,
+  "public/js/views/profiles.js": 1,
+  "public/js/views/quickconnect.js": 1,
+  "public/js/views/reader.js": 2,
+  "public/js/views/recordings.js": 4,
+  "public/js/views/settings-activity.js": 1,
+  "public/js/views/settings-arr.js": 2,
+  "public/js/views/settings-dashboard.js": 1,
+  "public/js/views/settings-dialogs.js": 4,
+  "public/js/views/settings-home.js": 1,
+  "public/js/views/settings-https.js": 2,
+  "public/js/views/settings-libraries.js": 1,
+  "public/js/views/settings-music.js": 1,
+  "public/js/views/settings-plugins.js": 1,
+  "public/js/views/settings-save.js": 1,
+  "public/js/views/settings-server.js": 2,
+  "public/js/views/settings-stats.js": 2,
+  "public/js/views/smartlist.js": 1,
+  "public/js/views/together.js": 1
+ },
+ "S04-05": {
+  "public/js/views/item.js": 1,
+  "public/js/views/settings-dialogs.js": 1
+ },
+ "S04-06": {
+  "public/js/views/settings-https.js": 1,
+  "public/js/views/settings-server.js": 1
+ }
+}

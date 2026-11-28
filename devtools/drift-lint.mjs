@@ -1,0 +1,230 @@
+// Drift lint: counts the places where the UI has drifted from the spec's tokens (system.md S00-xx, screens/04 S04-xx).
+// Plain Node, no dependency. `node devtools/drift-lint.mjs [--json] [--rule S00-05]` prints `rule · file:line · value`
+// for each hit, then a JSON summary ({ total, rules, files }). test/drift.test.js imports lint()/summarise() and ratchets
+// the counts against test/fixtures/drift-baseline.json (a count may only fall).
+//
+// Scope: public/css/app.css and public/css/orbit.css (tokens.css defines the tokens, so it is not scanned), and every
+// .js file under public/js (recursively; S04-* only). One hit is one declaration (S00-01/02/03), one line (S00-04), one
+// rule (S00-05) or one string (S04-*).
+//
+// Rulings (each documented here so the counts mean the same thing in every task):
+//  S00-01  font-size: allowed values are var(--fs-*), var(--t-*) (a fallback inside the var() is fine), inherit/initial/
+//          unset, smaller/larger, and any % or em value (relative to the parent). Everything else (rem, px, clamp(),
+//          max(), calc(N * var(--px)) ...) is a hit unless it is on FONT_SIZE_ALLOW below. The `font:` shorthand is not read.
+//  S00-02  padding*, margin*, gap/row-gap/column-gap and inset (the shorthand and inset-*) values; top/right/bottom/left are
+//          not read. Each space-separated part of a value must be: 0, 0px, 1px-3px, auto, inherit/initial/unset, a
+//          percentage, any var(--...) token (--space-*, --gutter, --row-gap, --px, --header-h ...: the lint does not
+//          keep a list of token names, a custom property is the point), env(...), the negative of any of these, or a
+//          calc()/clamp()/min()/max() whose only length operands are allowed ones (unitless numbers are multipliers) and
+//          that is built on at least one var()/env() token: calc(16 * var(--px)) (Orbit's own scale), calc(var(--gutter) / 2),
+//          clamp(var(--space-2), 3vw, var(--gutter)) is NOT allowed (3vw is a literal length); clamp() with literal
+//          lengths only is a hit. Anything else (4px, 12px, 0.5rem, 1rem, 2em) is a hit.
+//  S00-03  border-radius and the four corner longhands: a part is a hit when it is a literal px/rem/em length above 0 or a
+//          percentage other than 50%/100%. Allowed: 0, 50%, 100%, inherit, var(--...) (so var(--radius, 12px) passes),
+//          calc() built on a var() token (Orbit's calc(N * var(--px))). 999px is a hit (use the pill token).
+//  S00-04  a line of CSS (comments removed) with #hex, rgb(), rgba(), hsl() or hsla() after a ':' and no `/* raw: ... */`
+//          on that line. One hit per line. (test/theme-tokens.test.js counts per declaration; the two baselines differ.)
+//  S00-05  a style rule whose selector contains :hover (not :not(:hover)) and which is not inside an @media that holds both
+//          (hover: hover) and (pointer: fine). One hit per rule; the value is the selector.
+//  S04-02  (listing) `err.message`, `error.message` or `e.message` shown to the person (toast/textContent/h()/showError/
+//          a template) with no "Couldn't" in the three lines before to the line after. Regex tests, postMessage, request
+//          bodies and `message: ...` fields are not display.
+//  S04-05  toast text that is just 'Saved' or 'Updated'.
+//  S04-06  a bare & (not &amp;, &&, &#...; or another entity) in a visible string: a string literal on a line of html`...`,
+//          label=/title=/placeholder=/aria-label=, toast()/confirm(), h(), or text between tags.
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const RULES = ['S00-01', 'S00-02', 'S00-03', 'S00-04', 'S00-05', 'S04-02', 'S04-05', 'S04-06'];
+
+/** font-size values accepted although they are literals: { file, value, reason }. Matched on the exact value text. */
+export const FONT_SIZE_ALLOW = [
+  { file: 'public/css/app.css', value: 'calc(var(--size) * 0.44)', reason: 'glyph size is a fixed fraction of the avatar/icon box it sits in (geometry, not type)' },
+];
+
+const CSS_FILES = ['public/css/app.css', 'public/css/orbit.css'];
+
+// ---------- helpers ----------
+const lineOf = (text, index) => { let n = 1; for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) n++; return n; };
+const blank = (text) => text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')); // same length, same lines
+
+/** Split a CSS value into its top-level space-separated parts (parentheses and quotes keep parts together). */
+export function parts(value) {
+  const out = []; let depth = 0, cur = '';
+  for (const ch of value.trim()) {
+    if (ch === '(') depth++; else if (ch === ')') depth--;
+    if (/\s/.test(ch) && !depth) { if (cur) out.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+const KEYWORD = /^(inherit|initial|unset|revert)$/i;
+/** Every length-looking operand left once var()/env() groups are taken out. */
+function literalLengths(expr) {
+  let s = expr;
+  for (let prev; prev !== s;) { prev = s; s = s.replace(/(?:var|env)\([^()]*\)/gi, ' '); } // innermost first
+  return s.match(/-?\d*\.?\d+(?:px|rem|em|vw|vh|vmin|vmax|ch|ex|cqw|cqh|pt|cm|mm|in|%)\b|-?\d*\.?\d+%/gi) || [];
+}
+const okLength = (l) => /^-?0+(?:\.0+)?(?:px|rem|em|%)?$/i.test(l) || /^-?[123](?:\.0+)?px$/i.test(l) || /%$/.test(l);
+const hasToken = (s) => /\b(?:var|env)\(/i.test(s);
+
+/** Is this one part of a padding/margin/gap/inset value on the scale (S00-02)? */
+export function spaceOk(part) {
+  const p = part.replace(/!important/i, '').trim();
+  if (!p || KEYWORD.test(p) || p === 'auto') return true;
+  if (/^-?\d*\.?\d+%$/.test(p) || /^-?0+(?:\.0+)?(?:px)?$/.test(p) || /^-?[123](?:\.0+)?px$/.test(p)) return true;
+  if (/^-?(?:var|env)\(/i.test(p)) return true;
+  const fn = /^(?:calc|clamp|min|max)\(/i.test(p);
+  if (fn) return hasToken(p) && literalLengths(p).every(okLength);
+  return false;
+}
+
+/** Is this one part of a border-radius value fine (S00-03)? */
+export function radiusOk(part) {
+  const p = part.trim();
+  if (!p || KEYWORD.test(p) || p === '/') return true;
+  if (/^0+(?:\.0+)?(?:px|rem|em|%)?$/.test(p) || /^(?:50|100)%$/.test(p)) return true;
+  if (/^(?:var|env)\(/i.test(p)) return true;
+  if (/^(?:calc|clamp|min|max)\(/i.test(p)) return hasToken(p) && literalLengths(p).every((l) => okLength(l) || /^(?:50|100)%$/.test(l));
+  return false;
+}
+
+/** Is a whole font-size value fine (S00-01)? */
+export function fontSizeOk(value, file) {
+  const v = value.replace(/!important/i, '').trim();
+  if (KEYWORD.test(v) || /^(smaller|larger)$/i.test(v)) return true;
+  if (/^var\(\s*--(?:fs|t)-[\w-]+\s*(?:,[^()]*)?\)$/i.test(v)) return true;
+  if (/^-?\d*\.?\d+(?:%|em)$/i.test(v)) return true;
+  return FONT_SIZE_ALLOW.some((a) => a.value === v && (!a.file || a.file === file));
+}
+
+// ---------- CSS ----------
+const PROP = /(?<![\w-])(font-size|padding(?:-[a-z]+)*|margin(?:-[a-z]+)*|row-gap|column-gap|gap|inset(?:-[a-z]+)*|border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius)\s*:\s*([^;{}]+)/g;
+const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i;
+
+function lintCss(file, raw) {
+  const hits = [];
+  const text = blank(raw);
+  const add = (rule, index, value) => hits.push({ rule, file, line: lineOf(text, index), value: value.replace(/\s+/g, ' ').trim() });
+
+  for (const m of text.matchAll(PROP)) {
+    const prop = m[1], value = m[2].replace(/\s+/g, ' ').trim();
+    if (prop === 'font-size') { if (!fontSizeOk(value, file)) add('S00-01', m.index, value); }
+    else if (/radius$/.test(prop)) { if (!parts(value).every(radiusOk)) add('S00-03', m.index, value); }
+    else if (!parts(value).every(spaceOk)) add('S00-02', m.index, `${prop}: ${value}`);
+  }
+
+  // S00-04: one hit per line, judged on the comment-free text but the marker is read from the raw line.
+  const rawLines = raw.split('\n');
+  text.split('\n').forEach((ln, i) => {
+    const colon = ln.indexOf(':');
+    if (colon < 0 && ln.includes('{')) return; // a selector line; without a colon otherwise: the continuation of a multi-line value
+    const m = COLOUR.exec(ln.slice(colon + 1));
+    if (!m || /\/\*\s*raw:/.test(rawLines[i])) return;
+    hits.push({ rule: 'S00-04', file, line: i + 1, value: m[0] === '#' ? '#' : ln.slice(colon + 1).match(/#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\([^)]*\)/i)?.[0] ?? m[0] });
+  });
+
+  // S00-05: a brace walk; the preludes of the open blocks tell whether an @media (hover: hover) and (pointer: fine) is around.
+  const stack = []; let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '{') {
+      const prelude = text.slice(start, i);
+      stack.push(prelude.trim());
+      if (!prelude.trim().startsWith('@')) {
+        const sel = prelude.replace(/:not\(\s*:hover\s*\)/g, '');
+        const h = /:hover\b/.exec(sel);
+        if (h) {
+          const guarded = stack.some((s) => /^@media/i.test(s) && /\(\s*hover\s*:\s*hover\s*\)/i.test(s) && /\(\s*pointer\s*:\s*fine\s*\)/i.test(s));
+          if (!guarded) add('S00-05', start + prelude.indexOf(h[0]) , prelude.trim());
+        }
+      }
+      start = i + 1;
+    } else if (ch === '}') { stack.pop(); start = i + 1; }
+    else if (ch === ';') start = i + 1;
+  }
+  return hits;
+}
+
+// ---------- JS ----------
+const MSG = /\b(?:err|error|e)\.message\b/;
+const NOT_DISPLAY = /postMessage|\bbody:|\bmessage:|licenceUrl|\?\?\s*err|^\s*(?:\/\/|\*)/;
+const DISPLAY_CTX = /toast\w*\(|textContent|innerText|innerHTML|\bh\(|showError|\$\{|html`|<p|setError|alert\(|return\s+err|formError|\.then\(|\bfail\(|onError|\.catch\(/;
+const VISIBLE_CTX = /html`|\blabel=|\btitle=|\bplaceholder=|aria-label|\btoast\w*\(|\bconfirm\(|\bh\(|>[^<>]*\s&\s[^<>]*</;
+const STRING = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
+const BARE_AMP = /(?<![&\w])&(?!&|amp;|lt;|gt;|nbsp;|quot;|apos;|#\d|#x[0-9a-f]|\w+;)/i;
+
+function lintJs(file, raw) {
+  const hits = [];
+  // strip /* */ and whole-line // comments, keep line numbers
+  const text = raw.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+  const clean = text.split('\n').map((l) => (/^\s*\/\//.test(l) ? '' : l));
+  clean.forEach((ln, i) => {
+    const n = i + 1;
+    const shown = ln.replace(/\.test\(\s*(?:err|error|e)\.message\s*\)/g, ''); // a regex test is not display
+    if (MSG.test(shown) && !NOT_DISPLAY.test(shown) && DISPLAY_CTX.test(shown)) {
+      const near = clean.slice(Math.max(0, i - 3), i + 2).join('\n');
+      if (!/Couldn't|Couldn’t/.test(near)) hits.push({ rule: 'S04-02', file, line: n, value: ln.trim().slice(0, 120) });
+    }
+    const t = /\btoast\w*\(\s*(['"`])(Saved|Updated)\1/.exec(ln);
+    if (t) hits.push({ rule: 'S04-05', file, line: n, value: t[2] });
+    // S04-06: bare & in a visible string (string literal on a visible line, or text between tags)
+    if (VISIBLE_CTX.test(ln)) {
+      const seen = new Set();
+      for (const s of ln.match(STRING) || []) if (/\s&\s|\w&\w|\s&\w|\w&\s/.test(s) && BARE_AMP.test(s) && !/^['"`]\s*['"`]$/.test(s) && !/\\u0026|\/&\//.test(s)) seen.add(s);
+      for (const m of ln.matchAll(/>([^<>]*\s&\s[^<>]*)</g)) seen.add(m[1].trim());
+      for (const s of seen) if (BARE_AMP.test(s)) hits.push({ rule: 'S04-06', file, line: n, value: s.length > 100 ? s.slice(0, 100) : s });
+    }
+  });
+  return hits;
+}
+
+// ---------- public API ----------
+/** Hits for one file. `file` is a repo-relative path with forward slashes. */
+export function lintFile(file, text) {
+  if (file.endsWith('.css')) return lintCss(file, text);
+  if (file.endsWith('.js') || file.endsWith('.mjs')) return lintJs(file, text);
+  return [];
+}
+
+/** `files`: { 'public/css/app.css': '<text>', ... } -> hits sorted by rule, file, line. */
+export function lint(files) {
+  const hits = Object.entries(files).flatMap(([f, t]) => lintFile(f, t));
+  return hits.sort((a, b) => a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+/** { total, rules: { rule: n }, files: { rule: { file: n } } }, every rule present (0 when clean). */
+export function summarise(hits) {
+  const rules = Object.fromEntries(RULES.map((r) => [r, 0]));
+  const files = Object.fromEntries(RULES.map((r) => [r, {}]));
+  for (const h of hits) { rules[h.rule]++; files[h.rule][h.file] = (files[h.rule][h.file] || 0) + 1; }
+  return { total: hits.length, rules, files };
+}
+
+/** The scanned files of a checkout: css (when present) and every .js under public/js. */
+export function collect(root) {
+  const out = {};
+  const read = (rel) => { out[rel] = fs.readFileSync(path.join(root, rel), 'utf8'); };
+  for (const f of CSS_FILES) if (fs.existsSync(path.join(root, f))) read(f);
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) walk(rel); else if (e.name.endsWith('.js')) read(rel);
+    }
+  };
+  walk('public/js');
+  return out;
+}
+
+// ---------- CLI ----------
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  const only = args.includes('--rule') ? args[args.indexOf('--rule') + 1] : null;
+  const root = path.resolve(import.meta.dirname, '..');
+  const hits = lint(collect(root));
+  if (!args.includes('--json')) for (const h of hits) if (!only || h.rule === only) console.log(`${h.rule} · ${h.file}:${h.line} · ${h.value}`);
+  const s = summarise(only ? hits.filter((h) => h.rule === only) : hits);
+  console.log(JSON.stringify(s, null, 2));
+}
