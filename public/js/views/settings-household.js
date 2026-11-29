@@ -24,7 +24,7 @@ export function Tab({ data: profiles, reload }) {
   }, [focus]);
   const edited = async (p) => (await profileDialog(p)) === 'ok' && reload();
   async function remove(p) {
-    if (!(await confirmDialog(`Delete ${p.name}?`, 'Their watch history and preferences will be removed.', { confirm: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog(`Delete ${p.name}?`, 'Their watch history and preferences will be removed.', { confirm: 'Delete profile', danger: true }))) return;
     const ids = profiles.map((x) => x.id);
     await api.del(`/api/profiles/${p.id}`);
     await reload();

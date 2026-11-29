@@ -4,6 +4,7 @@ import { html, useState, useRef, useEffect } from '../ui.js';
 import { useRovingRadios } from '../ui/forms.js';
 import { api } from '../api.js';
 import { statsAnswer, householdStatsAnswer } from '../settings-rules.js';
+import { Spinner } from '../ui/basics.js';
 import { useLatest } from './settings-save.js';
 
 const RANGES = [['week', 'This week'], ['month', 'This month'], ['year', 'This year']];
@@ -85,7 +86,7 @@ function Stats({ range, s }) {
 
 /**
  * Dashboard → Household: every profile's hours this week, month and year, loaded once when the card is drawn. An
- * answer that isn't a list of rows leaves "Loading…" as it is.
+ * answer that isn't a list of rows leaves the "Loading stats" spinner as it is.
  */
 export function HouseholdStats() {
   const [shown, setShown] = useState(null); // { rows } or { error }
@@ -110,7 +111,7 @@ export function HouseholdStats() {
               ${shown.rows.map((r) => html`<tr><td>${r.name}</td><td>${hoursText(r.week)}</td><td>${hoursText(r.month)}</td><td>${hoursText(r.year)}</td></tr>`)}
             </tbody>
           </table>`
-        : html`<p class="muted">Loading…</p>`}
+        : html`<${Spinner} label="Loading stats" />`}
     </div>
   </section>`;
 }

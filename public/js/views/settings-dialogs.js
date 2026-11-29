@@ -143,7 +143,7 @@ async function pickFolder(startPath = '') {
   const list = h('ul', { class: 'folder-list', role: 'list' });
   const pathLabel = h('code', { class: 'folder-path' });
   async function open(p) {
-    clear(list).append(spinner());
+    clear(list).append(spinner('Loading folders'));
     try {
       const data = await api.get(`/api/admin/fs?path=${encodeURIComponent(p)}`);
       current = data.path;
@@ -358,7 +358,7 @@ function plexLinkStep({ onLinked }) {
     linked = false;
     pinId = null;
     failures = 0;
-    show(spinner());
+    show(spinner('Getting a Plex code'));
     try {
       const pin = await api.post('/api/servers/plex/pins', {});
       if (!live) return;
@@ -503,7 +503,7 @@ export async function connectServerDialog() {
 
 /** Step two (and Libraries… later): tick the server's libraries to show in Atomix. */
 export async function chooseLibrariesDialog(server, available = null) {
-  const list = h('div', { class: 'stack lib-choices' }, spinner());
+  const list = h('div', { class: 'stack lib-choices' }, spinner('Loading libraries'));
   const dialog = openDialog({
     title: available ? `Add libraries from ${server.name}` : `Libraries on ${server.name}`,
     body: h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Ticked libraries appear beside your own, for everyone, under the same access and kids rules.'), list),

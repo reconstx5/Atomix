@@ -154,7 +154,7 @@ function MoreActions({ item, more, download = true }) {
 function PlayButtons({ target, label }) {
   const r = resumeInfo(target);
   return [
-    html`<${Button} label=${label(r)} icon="play" variant="primary" href=${`#/play/${target.id}`} autofocus=${true} />`,
+    html`<${Button} label=${label(r)} icon="play" variant="primary" size="lg" href=${`#/play/${target.id}`} autofocus=${true} />`,
     r ? html`<${Button} label="From the start" icon="replay" variant="ghost" href=${`#/play/${target.id}?t=0`} />` : null,
   ];
 }
@@ -253,7 +253,7 @@ async function identifyDialog(item) {
   let chosen = null;
 
   async function search() {
-    clear(results).append(spinner());
+    clear(results).append(spinner('Looking up matches…', { note: 'This can take a few seconds for a large library.' }));
     try {
       const list = await api.get(`/api/items/${item.id}/identify${qs({ query: queryInput.value.trim(), year: yearInput.value })}`);
       clear(results);

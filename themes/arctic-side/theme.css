@@ -52,7 +52,7 @@ body[data-layout="side"] .nav-link[aria-current="page"]::after { left: 6px; top:
 body[data-layout="side"] .nav-link:focus-visible { background: var(--focus); color: var(--focus-text); }
 /* Monochrome: the main buttons are white pills; the title's colour only lights the glow and focus halo. */
 .btn-primary { --btn-bg: var(--accent); }
-.btn-primary:hover { background: #ffffff; }
+@media (hover: hover) and (pointer: fine) { .btn-primary:hover { background: #ffffff; } }
 /* Already white at rest: focus grows it (Arctic's scale) and the ring (tokens.css, A4) sits outside a dark halo. */
 .btn-primary:focus-visible { box-shadow: var(--focus-halo-ring); }
 .track-row.is-current .track-title, .queue-row.is-current strong { color: var(--text); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }

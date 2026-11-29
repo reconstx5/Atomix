@@ -98,7 +98,7 @@ export function HouseholdHome({ apps: first }) {
     if (name !== null) refresh(name);
   }
   async function remove(a) {
-    if (!(await confirmDialog(`Remove ${a.name}?`, 'Its tile leaves everyone’s Home.', { confirm: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog(`Remove ${a.name}?`, 'Its tile leaves everyone’s Home.', { confirm: 'Remove from Home', danger: true }))) return;
     try {
       await api.del(`/api/admin/web-apps/${a.id}`);
     } catch (err) {

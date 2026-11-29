@@ -43,6 +43,7 @@
   --accent-solid: var(--a-9, var(--accent));
   --accent-hover: var(--a-10, var(--accent));
   --on-accent: var(--accent-text);
+  --on-danger: #2a0007; /* words on a solid --danger fill: 4.5:1 at rest, hovered and focused (a theme with a dark danger sets its own) */
   /* The focus ring (A4): high-contrast text colour (n-12: near-white on the dark themes, near-black on Daylight; the
      dark themes pin it to #fff), with a 1 px halo of the opposite colour so it reads on any artwork. A theme with only
      the old names (no ramp) keeps its accent ring, as before. */
@@ -58,6 +59,7 @@
      Paragraph panels never go below --glass-panel-floor. */
   --glass-panel-floor: 0.66;
   --shimmer: rgba(255, 255, 255, 0.06); /* the skeletons' passing light (B4) */
+  --press-shade: rgba(0, 0, 0, 0.14); /* laid over a pressed button's fill when nothing may move (C1) */
   /* The halo: a box-shadow spread to just outside the outline (offset + width + 1 px); it also darkens the gap between
      the element and its ring. Inside rows that clip (lists, the guide) the ring is drawn inward (outline-offset
      -width) and the halo 1 px inside it. Neither ever transitions. */

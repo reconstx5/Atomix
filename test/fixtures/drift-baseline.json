@@ -3,10 +3,9 @@
  "S00-02": {},
  "S00-03": {},
  "S00-04": {},
- "S00-05": {
-  "public/css/app.css": 36,
-  "public/css/orbit.css": 11
- },
+ "S00-05": {},
+ "S00-10": {},
+ "S00-11": {},
  "S04-02": {
   "public/js/app.js": 2,
   "public/js/cast.js": 3,

@@ -13,12 +13,16 @@
 //      palette decides its colour, so no contrast is asserted);
 //   7. the lifted card's ring box doesn't cross its neighbour's box (the second card, and the first, which grows from
 //      its inner edge), and the row doesn't clip the ring.
+// MAX=1: Max scale (S00-12) instead: Text size Largest at 1366x900 with 200% zoom (a 683x450 page). It changes the
+// profile's text size and sets it to Default at the end, so it won't run against the live server on :8787.
 // Reduce motion (Midnight and Orbit, TV size): 5 holds too (reduce's own transition list must not name outline-color).
-import { open, go, check, failed } from './lib.mjs';
+import { BASE, open, go, check, failed } from './lib.mjs';
 import { wcagRatio } from '../src/themes/apca.js';
 
 const THEMES = (process.env.THEMES || 'arctic,arctic-side,daylight,harbour,midnight,obsidian,orbit').split(',');
-const SIZES = [['desktop', 1366, 768, 3], ['tv', 1920, 1080, 4]];
+const MAX = process.env.MAX === '1';
+if (MAX && BASE.includes(':8787')) { console.log('MAX=1 changes the profile: set BASE to the dev Atomix, not the live server on port 8787.'); process.exit(2); }
+const SIZES = MAX ? [['max scale', 683, 450, 3]] : [['desktop', 1366, 768, 3], ['tv', 1920, 1080, 4]];
 const ROW = '.row[data-row="recent-1"] .row-scroller';
 
 // [name, page, selector of the thing focused, how to find the ring element from it]
@@ -145,7 +149,8 @@ async function focusOn(page, sel, i) {
 
 for (const theme of THEMES) {
   for (const [size, w, h, minW] of SIZES) {
-    const { browser, page, errors } = await open({ width: w, height: h, theme });
+    const { browser, context, page, errors } = await open({ width: w, height: h, theme });
+    if (MAX) await context.request.patch(`${BASE}/api/me`, { data: { prefs: { textScale: 1.3 } } });
     for (const [name, hash, sel, how, i] of TARGETS) {
       const tag = `${theme} ${size} ${name}`;
       await go(page, hash);
@@ -242,6 +247,12 @@ for (const theme of THEMES.filter((t) => ['midnight', 'orbit'].includes(t))) {
     const f = await read(page, how);
     check(`${theme} reduce ${name}: no tween on the ring`, badTween(f.trans).length === 0, JSON.stringify(badTween(f.trans)));
   }
+  await browser.close();
+}
+
+if (MAX) {
+  const { browser, context } = await open({ width: 683, height: 450, theme: THEMES[0] });
+  await context.request.patch(`${BASE}/api/me`, { data: { prefs: { textScale: 1 } } });
   await browser.close();
 }
 

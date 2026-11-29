@@ -43,7 +43,7 @@ export async function render(el, params, query = {}, first = null) {
     const next = last >= 0 && !isRead(books[last]) ? books[last] : books.slice(last + 1).find((b) => !isRead(b)) || null;
     if (next && !next.needsTool) {
       const label = last >= 0 ? `Continue: ${issueLabel(next)}` : `Read ${issueLabel(next)}`;
-      actions.push(button(label, { icon: 'play', variant: 'primary', autofocus: true, href: `#/read/${next.id}` }));
+      actions.push(button(label, { icon: 'play', variant: 'primary', size: 'lg', autofocus: true, href: `#/read/${next.id}` }));
     }
     lines.push(h('p', { class: 'meta muted' }, `${books.length} ${books.length === 1 ? 'title' : 'titles'}${item.readingDir === 'rtl' ? ' · read right to left' : ''}`));
     const more = moreFor(item, data);
@@ -66,7 +66,7 @@ export async function render(el, params, query = {}, first = null) {
   const meta = [item.year, item.kind === 'comic' && item.pageCount ? `${item.pageCount} pages` : null, item.kind === 'book' && data.spineCount ? `${data.spineCount} chapters` : null, isRead(item) ? 'Read' : null].filter(Boolean).join(' · ');
   if (meta) lines.push(h('p', { class: 'meta muted' }, meta));
   if (item.needsTool) lines.push(h('p', { class: 'notice' }, `${item.needsTool}.`));
-  if (!item.needsTool) actions.push(button(readLabel(item), { icon: 'play', variant: 'primary', autofocus: true, href: `#/read/${item.id}` }));
+  if (!item.needsTool) actions.push(button(readLabel(item), { icon: 'play', variant: 'primary', size: 'lg', autofocus: true, href: `#/read/${item.id}` }));
   actions.push(
     button(isRead(item) ? 'Read' : 'Mark read', {
       icon: 'check',

@@ -363,12 +363,21 @@ export function metaLine(item) {
   return h('div', { class: 'meta-line' }, bits);
 }
 
-export function button(label, { icon: iconName, variant = 'secondary', onClick, href, autofocus, title, type = 'button', attrs = {} } = {}) {
-  const content = [iconName ? icon(iconName) : null, label ? h('span', {}, label) : null];
-  const cls = `btn btn-${variant}${label ? '' : ' btn-icon'}`;
-  if (href) return h('a', { class: cls, href, 'data-autofocus': autofocus || null, title, 'aria-label': label ? null : title, ...attrs }, content);
-  return h('button', { class: cls, type, onClick, 'data-autofocus': autofocus || null, title, 'aria-label': label ? null : title, ...attrs }, content);
+export function button(label, { icon: iconName, variant = 'secondary', size = 'md', busy = false, onClick, href, autofocus, title, type = 'button', attrs = {} } = {}) {
+  const mark = busy ? h('span', { class: `spinner btn-spinner${iconName ? '' : ' is-over'}`, 'aria-hidden': 'true' }) : iconName ? icon(iconName) : null;
+  const content = [mark, label ? h('span', {}, label) : null];
+  const cls = buttonClass(label, variant, size);
+  const all = busy ? { ...attrs, onClick: blockPress, 'aria-busy': 'true', 'aria-disabled': 'true' } : attrs; // attrs can't let a press through
+  if (href) return h('a', { class: cls, href, 'data-autofocus': autofocus || null, title, 'aria-label': label ? null : title, ...all }, content);
+  return h('button', { class: cls, type, onClick, 'data-autofocus': autofocus || null, title, 'aria-label': label ? null : title, ...all }, content);
 }
+/** A button's classes: its kind, its size ('sm' | 'md' | 'lg') and whether it is only an icon. */
+export const buttonClass = (label, variant, size) => `btn btn-${variant}${size === 'sm' || size === 'lg' ? ` btn-${size}` : ''}${label ? '' : ' btn-icon'}`;
+/** A press on a busy button: nothing happens (no link followed, no form sent), and the focus stays. */
+export const blockPress = (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+};
 
 /**
  * Kodi-style spotlight: big info about one title (the featured one, then whatever
@@ -499,11 +508,16 @@ export const LOADER = `<svg viewBox="0 0 32 32" width="44" height="44" fill="cur
 
 /**
  * Loading indicator. A page or section shows the Atomix mark (its orbits, then the nucleus, lighting up in turn);
- * `inline` gives the small ring that sits inside a control (the player's buffering, the cast picker's search).
+ * `inline` gives the small ring that sits inside a control (the cast picker's search).
+ * C8 (v0.31): the label names what it waits for ("Loading episodes"); it has no default, and a call without one says so in the
+ * console and falls back to "Loading". `note`: a wait that can pass a few seconds on a large library shows its label and
+ * this line, both visible, inside the status.
  */
-export function spinner(label = 'Loading', { inline = false, size = 18 } = {}) {
+export function spinner(label, { inline = false, size = 18, note = '' } = {}) {
+  if (!label) { console.error('A spinner needs a label that names what it waits for'); label = 'Loading'; }
   if (inline) return h('span', { class: 'spinner', role: 'status', 'aria-label': label, style: { '--spinner-size': `${size}px` } });
-  return h('div', { class: 'spinner-wrap', role: 'status' }, h('span', { class: 'loader', 'aria-hidden': 'true', html: LOADER }), h('span', { class: 'visually-hidden' }, label));
+  const text = note ? [h('span', {}, label), h('span', { class: 'muted' }, note)] : [h('span', { class: 'visually-hidden' }, label)];
+  return h('div', { class: 'spinner-wrap', role: 'status' }, h('span', { class: 'loader', 'aria-hidden': 'true', html: LOADER }), ...text);
 }
 
 /**
@@ -516,7 +530,7 @@ export function rowActions(title, items) {
   // focusable or read: display none).
   const compact = h('span', { class: 'row-actions-compact' }, moreButton(title, list.map((it) => ({ label: it.label, icon: it.icon, danger: it.danger, onSelect: it.onSelect }))));
   // Every row shows the same words, so the spoken name carries the row's title ("Delete Mia"), as the "…" does.
-  const wide = h('span', { class: 'row-actions-wide' }, list.map((it) => button(it.label, { icon: it.icon, variant: it.danger ? 'ghost danger' : 'ghost', onClick: it.onSelect, title: it.title || null, attrs: title ? { 'aria-label': `${it.label} ${title}` } : {} })));
+  const wide = h('span', { class: 'row-actions-wide' }, list.map((it) => button(it.label, { icon: it.icon, variant: it.danger ? 'danger' : 'ghost', onClick: it.onSelect, title: it.title || null, attrs: title ? { 'aria-label': `${it.label} ${title}` } : {} })));
   return h('div', { class: 'row-actions' }, wide, compact);
 }
 
@@ -643,7 +657,7 @@ export function openDialog({ title, body, actions = [{ label: 'Close', value: 'c
         ? h(
             'footer',
             { class: 'dialog-actions' },
-            actions.map((a) => h('button', { class: `btn btn-${a.variant || 'secondary'}`, value: a.value, formnovalidate: a.value === 'cancel' || null }, a.label)),
+            actions.map((a) => h('button', { class: `btn btn-${a.variant || 'secondary'}`, value: a.value, formnovalidate: a.value === 'cancel' || null, 'data-autofocus': a.autofocus || null }, a.label)),
           )
         : null,
     ]);
@@ -667,7 +681,7 @@ export function openDialog({ title, body, actions = [{ label: 'Close', value: 'c
       if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
       const t = e.target;
       if (t.tagName !== 'INPUT' || ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes(t.type)) return;
-      const primary = form.querySelector('.dialog-actions .btn-primary, .dialog-actions .btn-danger');
+      const primary = form.querySelector('.dialog-actions .btn-primary, .dialog-actions .btn-danger-solid');
       if (!primary) return;
       e.preventDefault();
       primary.click();
@@ -682,8 +696,8 @@ export function openDialog({ title, body, actions = [{ label: 'Close', value: 'c
     });
     document.body.append(dialog);
     dialog.showModal();
-    // Browsers focus the first button (the close ×); a field marked data-autofocus is more useful.
-    dialog.querySelector('.dialog-body [data-autofocus]')?.focus();
+    // Browsers focus the first button (the close ×); a field (or an action: confirmDialog's) marked data-autofocus is more useful.
+    dialog.querySelector('.dialog-body [data-autofocus], .dialog-actions [data-autofocus]')?.focus();
   });
 }
 
@@ -691,15 +705,28 @@ function append(el, children) {
   for (const c of children) if (c) el.append(c);
 }
 
-export async function confirmDialog(title, text, { confirm = 'OK', danger = false } = {}) {
-  const v = await openDialog({
-    title,
-    body: h('p', {}, text),
-    actions: [
-      { label: 'Cancel', value: 'cancel' },
-      { label: confirm, value: 'ok', variant: danger ? 'danger' : 'primary' },
-    ],
-  });
+/**
+ * The confirm button's label. There is no default (C6): the caller names the action ("Delete playlist"). A call without
+ * one falls back to the verb phrase of the title ("Delete this playlist?" → "Delete"), never "OK", and says so on the
+ * console; the drift lint (S00-10) keeps such calls out of the code.
+ */
+export function confirmLabel(title, confirm) {
+  if (typeof confirm === 'string' && confirm.trim()) return confirm.trim();
+  const verb = String(title ?? '').trim().replace(/[?!.…:]+$/, '').split(/\s+/)[0] || 'Confirm';
+  console.error(`Confirm "${title}" has no confirm label; using "${verb}"`);
+  return verb;
+}
+
+/** The two buttons of a Confirm. Danger: a solid danger confirm, first focus on Cancel; otherwise the confirm button has it. */
+export function confirmActions(title, { confirm, danger = false } = {}) {
+  return [
+    { label: 'Cancel', value: 'cancel', autofocus: danger },
+    { label: confirmLabel(title, confirm), value: 'ok', variant: danger ? 'danger-solid' : 'primary', autofocus: !danger },
+  ];
+}
+
+export async function confirmDialog(title, text, { confirm, danger = false } = {}) {
+  const v = await openDialog({ title, body: h('p', {}, text), actions: confirmActions(title, { confirm, danger }) });
   return v === 'ok';
 }
 

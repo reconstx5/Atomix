@@ -17,7 +17,7 @@ const totalTime = (sec) => (sec ? formatRuntime(sec / 60) : null);
 function PlayButtons({ tracks, label = 'Play', autofocus = true }) {
   if (!tracks.length) return null;
   return [
-    html`<${Button} label=${label} icon="play" variant="primary" autofocus=${autofocus} onClick=${() => music.playTracks(tracks, 0)} />`,
+    html`<${Button} label=${label} icon="play" variant="primary" size="lg" autofocus=${autofocus} onClick=${() => music.playTracks(tracks, 0)} />`,
     html`<${Button} label="Shuffle" icon="shuffle" onClick=${() => music.playTracks(tracks, -1, { shuffle: true })} />`,
     html`<${Button} label="" icon="queue" variant="ghost" title="Add to queue" onClick=${() => music.addToQueue(tracks)} />`,
   ];

@@ -234,15 +234,18 @@ main:focus, main:focus-visible { outline: none; box-shadow: none; }
   backdrop-filter: var(--blur-clear);
   transition: transform var(--select), background-color var(--select), color var(--select);
 }
-.btn .icon { width: max(16px, calc(26 * var(--px))); height: max(16px, calc(26 * var(--px))); }
-.btn:hover { background: rgba(255, 255, 255, 0.24); }
+.btn :is(.icon, .btn-spinner:not(.is-over)) { width: max(16px, calc(26 * var(--px))); height: max(16px, calc(26 * var(--px))); }
+@media (hover: hover) and (pointer: fine) { .btn:hover { background: rgba(255, 255, 255, 0.24); } }
 .btn:active { transform: scale(0.97); }
 .btn-primary { --btn-bg: var(--glass-strong); --btn-fg: var(--text); }
-.btn-primary:hover { background: rgba(255, 255, 255, 0.3); }
+@media (hover: hover) and (pointer: fine) { .btn-primary:hover { background: rgba(255, 255, 255, 0.3); } }
 .btn-ghost { --btn-bg: var(--glass-clear); }
-.btn-ghost:hover { background: rgba(255, 255, 255, 0.24); }
-.btn-danger { --btn-bg: rgba(255, 122, 134, 0.26); color: var(--text); }
-.btn-ghost.danger { color: #ffc2c8; }
+@media (hover: hover) and (pointer: fine) { .btn-ghost:hover { background: rgba(255, 255, 255, 0.24); } }
+/* Danger: an outline (a clear pill with light red words, readable on every glass); Confirm's button keeps the red glass. */
+.btn-danger { --btn-bg: transparent; color: #ffc2c8; box-shadow: inset 0 0 0 1px rgba(255, 122, 134, 0.4); }
+@media (hover: hover) and (pointer: fine) { .btn-danger:hover { background: rgba(255, 122, 134, 0.26); } }
+.btn-danger-solid { --btn-bg: rgba(255, 122, 134, 0.26); color: var(--text); }
+@media (hover: hover) and (pointer: fine) { .btn-danger-solid:hover { background: rgba(255, 122, 134, 0.38); } }
 .btn.active { box-shadow: inset 0 0 0 calc(2 * var(--px)) var(--accent); }
 .btn-icon { width: max(44px, calc(66 * var(--px))); padding: 0; }
 .btn-sm { min-height: max(36px, calc(48 * var(--px))); padding: 0 calc(20 * var(--px)); font-size: var(--t-meta); }
@@ -312,7 +315,7 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
   box-shadow: inset 0 0 0 1px var(--glass-tinted-edge), inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
 }
 .orbit-menu .nav-link { color: rgba(255, 255, 255, 0.82); font-weight: 600; transition: background-color var(--select), color var(--select); }
-.orbit-menu .nav-link:hover { color: var(--text); background: rgba(255, 255, 255, 0.14); }
+@media (hover: hover) and (pointer: fine) { .orbit-menu .nav-link:hover { color: var(--text); background: rgba(255, 255, 255, 0.14); } }
 .orbit-menu .nav-link[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, 0.12); }
 .orbit-menu .nav-link[aria-current="page"] .icon { color: inherit; }
 .orbit-menu .nav-link[aria-current="page"]::after { background: var(--accent); }
@@ -395,7 +398,7 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 .sheet { gap: calc(6 * var(--px)); min-width: 0; }
 .sheet-item { min-height: max(44px, calc(64 * var(--px))); padding: 0 calc(22 * var(--px)); gap: calc(16 * var(--px)); border-radius: var(--pill); font-size: var(--t-body); font-weight: 500; color: rgba(255, 255, 255, 0.86); text-decoration: none; }
 .sheet-item .icon { width: calc(24 * var(--px)); height: calc(24 * var(--px)); }
-.sheet-item:hover { background: rgba(255, 255, 255, 0.12); color: var(--text); }
+@media (hover: hover) and (pointer: fine) { .sheet-item:hover { background: rgba(255, 255, 255, 0.12); color: var(--text); } }
 .sheet-item:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--focus-halo-inset), 0 calc(12 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, 0.4); }
 
 /* ---------- Show, movie and album pages ---------- */
@@ -422,7 +425,7 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); color: var(--text-soft); font-size: max(12px, calc(18 * var(--px))); font-weight: 600;
   transition: transform var(--select), background-color var(--select), color var(--select);
 }
-.season-tab:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+@media (hover: hover) and (pointer: fine) { .season-tab:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); } }
 .season-tab[aria-selected="true"], .view-tabs .season-tab[aria-pressed="true"] { background: rgba(255, 255, 255, 0.18); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 calc(-3 * var(--px)) 0 var(--accent); }
 .season-tab:focus-visible, .view-tabs .season-tab:focus-visible { background: var(--focus-bg); color: var(--focus-fg); transform: scale(var(--grow-btn)); box-shadow: var(--ring); }
 .episode-card .card-title { font-size: max(0.75rem, calc(var(--t-card) * 18 / 19)); }
@@ -436,7 +439,8 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 /* Songs: a glass list. The selected song is a white pill; the playing one is in the accent. */
 .music-header ~ .detail-body .tracks { padding: calc(12 * var(--px)); border-radius: var(--radius-lg); background: var(--glass-panel); box-shadow: inset 0 0 0 1px var(--glass-panel-edge); }
 .track-row { border-radius: var(--pill); }
-.track-row:hover, .track-row:focus-within { background: rgba(255, 255, 255, 0.08); }
+.track-row:focus-within { background: rgba(255, 255, 255, 0.08); }
+@media (hover: hover) and (pointer: fine) { .track-row:hover { background: rgba(255, 255, 255, 0.08); } }
 .track-main { min-height: max(44px, calc(58 * var(--px))); padding: 0 calc(22 * var(--px)); gap: calc(22 * var(--px)); border-radius: var(--pill); font-size: max(12px, calc(19 * var(--px))); }
 .track-row.is-current .track-title, .track-row.is-current .track-time { color: var(--accent); }
 .track-main:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--focus-halo-inset), 0 calc(12 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, 0.4); }
@@ -461,10 +465,10 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 }
 .seek-wrap .time { font-size: var(--t-meta); font-weight: 500; }
 .player-ends { font-size: var(--t-meta); font-weight: 500; color: var(--text-soft); }
-.pbtn:hover { background: rgba(255, 255, 255, 0.14); }
+@media (hover: hover) and (pointer: fine) { .pbtn:hover { background: rgba(255, 255, 255, 0.14); } }
 .pbtn:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring); }
 .pbtn-play { background: var(--focus-bg); color: var(--focus-fg); }
-.pbtn-play:hover { background: var(--focus-bg); transform: scale(1.04); }
+@media (hover: hover) and (pointer: fine) { .pbtn-play:hover { background: var(--focus-bg); transform: scale(1.04); } }
 .mode-badge { border: 0; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.4); padding: calc(6 * var(--px)) calc(14 * var(--px)); font-size: var(--t-caption); letter-spacing: 0; text-transform: none; font-weight: 600; }
 .mode-badge:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring); }
 .player-menu {
@@ -480,14 +484,14 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 /* Online results carry a whole line of details (language, match, downloads): plain text under the name, not a tag. */
 .menu-results .menu-item small { padding: 0; border-radius: 0; box-shadow: none; font-weight: 500; opacity: 0.72; }
 .menu-results .menu-item { row-gap: calc(2 * var(--px)); padding-block: calc(12 * var(--px)); border-radius: var(--radius-lg); }
-.menu-item:hover { background: rgba(255, 255, 255, 0.12); }
+@media (hover: hover) and (pointer: fine) { .menu-item:hover { background: rgba(255, 255, 255, 0.12); } }
 .menu-item:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--focus-halo-inset), 0 calc(12 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, 0.4); }
 .menu-item:focus-visible .menu-check { color: var(--focus-fg); }
 .menu-action { color: var(--text); font-weight: 600; }
 .menu-sep { height: 1px; margin: calc(12 * var(--px)) calc(22 * var(--px)); background: rgba(255, 255, 255, 0.12); flex: none; }
 /* Skip intro (and the "Skipped intro · Watch it" notice): a white pill; the thin line shows how much intro is left. */
 .skip-intro { min-height: max(44px, calc(66 * var(--px))); padding: 0 calc(34 * var(--px)); background: var(--focus-bg); color: var(--focus-fg); font-size: var(--t-body); font-weight: 600; box-shadow: var(--lift); transition: transform var(--select); }
-.skip-intro:hover { background: var(--focus-bg); }
+@media (hover: hover) and (pointer: fine) { .skip-intro:hover { background: var(--focus-bg); } }
 .skip-intro:focus-visible { transform: scale(var(--grow-btn)); box-shadow: var(--ring), var(--lift); }
 .skip-intro-bar { height: max(3px, calc(4 * var(--px))); background: var(--accent); }
 .player-notice { padding: calc(10 * var(--px)) calc(10 * var(--px)) calc(10 * var(--px)) calc(28 * var(--px)); background: var(--focus-bg); color: var(--focus-fg); -webkit-backdrop-filter: none; backdrop-filter: none; font-size: var(--t-body); font-weight: 600; box-shadow: var(--lift); }
@@ -533,7 +537,7 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 .mini-time { font-size: var(--t-caption); }
 .mbtn { width: max(36px, calc(52 * var(--px))); height: max(36px, calc(52 * var(--px))); color: rgba(255, 255, 255, 0.86); }
 .mbtn-play { width: max(40px, calc(56 * var(--px))); height: max(40px, calc(56 * var(--px))); background: rgba(255, 255, 255, 0.92); color: var(--focus-fg); }
-.mbtn-play:hover { background: var(--focus-bg); color: var(--focus-fg); }
+@media (hover: hover) and (pointer: fine) { .mbtn-play:hover { background: var(--focus-bg); color: var(--focus-fg); } }
 .mbtn:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring); }
 
 /* ---------- Settings: sections on the left, options in glass groups ---------- */
@@ -546,7 +550,7 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
   .settings-tabs { gap: calc(6 * var(--px)); top: 0; }
 }
 .settings-tab { min-height: max(44px, calc(64 * var(--px))); padding: 0 calc(22 * var(--px)); gap: calc(14 * var(--px)); border-radius: var(--pill); font-size: var(--t-body); font-weight: 600; color: rgba(255, 255, 255, 0.82); }
-.settings-tab:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+@media (hover: hover) and (pointer: fine) { .settings-tab:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); } }
 .settings-tab[aria-current="page"] { background: rgba(255, 255, 255, 0.12); color: var(--text); box-shadow: none; }
 .settings-tab:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring), 0 calc(10 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, 0.35); }
 .settings-content { max-width: calc(1200 * var(--px)); }
@@ -597,7 +601,7 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 /* Search before typing and while typing (v0.24): recent searches, tiles, and suggestions under the box. */
 .search-suggest { box-sizing: border-box; width: min(calc(1100 * var(--px)), calc(100% - 2 * var(--gutter))); margin: 0 auto calc(12 * var(--px)); padding: calc(10 * var(--px)); list-style: none; display: grid; gap: calc(4 * var(--px)); border-radius: var(--radius-lg); background: var(--glass-panel); box-shadow: inset 0 0 0 1px var(--glass-panel-edge), var(--glass-shadow); }
 .search-suggest-link { display: flex; align-items: center; gap: calc(18 * var(--px)); min-height: max(48px, calc(64 * var(--px))); padding: calc(6 * var(--px)) calc(14 * var(--px)); border-radius: var(--radius); color: var(--text); text-decoration: none; }
-.search-suggest-link:hover { background: var(--glass-clear); }
+@media (hover: hover) and (pointer: fine) { .search-suggest-link:hover { background: var(--glass-clear); } }
 .search-suggest-link:focus-visible { color: var(--focus-fg); background: var(--focus-bg); }
 .search-suggest-link:focus-visible .search-suggest-sub { color: inherit; opacity: 0.7; }
 .search-suggest-art { flex: none; display: grid; place-items: center; width: max(32px, calc(40 * var(--px))); height: max(48px, calc(60 * var(--px))); border-radius: calc(8 * var(--px)); object-fit: cover; background: var(--glass-clear); }
@@ -615,7 +619,7 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 .search-recent li { display: flex; align-items: center; gap: calc(8 * var(--px)); min-width: 0; }
 .search-recent-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(16 * var(--px)); min-height: max(48px, calc(56 * var(--px))); padding: 0 calc(16 * var(--px)); border-radius: var(--radius); color: var(--text); text-decoration: none; font-size: var(--t-body); }
 .search-recent-link .icon { flex: none; color: var(--text-dim); }
-.search-recent-link:hover { background: var(--glass-clear); }
+@media (hover: hover) and (pointer: fine) { .search-recent-link:hover { background: var(--glass-clear); } }
 .search-recent-link:focus-visible { color: var(--focus-fg); background: var(--focus-bg); }
 .search-recent-link:focus-visible .icon { color: inherit; }
 .search-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(140px, calc(240 * var(--px))), 1fr)); gap: calc(16 * var(--px)); }
@@ -642,7 +646,8 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 .picker-grid { gap: calc(64 * var(--px)); }
 .picker-profile { gap: calc(22 * var(--px)); color: var(--text-soft); }
 .picker-profile .avatar { width: max(96px, calc(180 * var(--px))); height: max(96px, calc(180 * var(--px))); border-radius: 50%; font-size: max(40px, calc(76 * var(--px))); box-shadow: 0 calc(20 * var(--px)) calc(40 * var(--px)) rgba(0, 0, 0, 0.45); transition: transform var(--select); }
-.picker-profile:hover .avatar, .picker-profile:focus-visible .avatar { transform: scale(var(--grow-avatar)); box-shadow: 0 0 0 calc(6 * var(--px)) var(--bg), 0 0 0 calc(11 * var(--px)) var(--focus-bg), 0 calc(30 * var(--px)) calc(60 * var(--px)) rgba(0, 0, 0, 0.6); }
+.picker-profile:focus-visible .avatar { transform: scale(var(--grow-avatar)); box-shadow: 0 0 0 calc(6 * var(--px)) var(--bg), 0 0 0 calc(11 * var(--px)) var(--focus-bg), 0 calc(30 * var(--px)) calc(60 * var(--px)) rgba(0, 0, 0, 0.6); }
+@media (hover: hover) and (pointer: fine) { .picker-profile:hover .avatar { transform: scale(var(--grow-avatar)); box-shadow: 0 0 0 calc(6 * var(--px)) var(--bg), 0 0 0 calc(11 * var(--px)) var(--focus-bg), 0 calc(30 * var(--px)) calc(60 * var(--px)) rgba(0, 0, 0, 0.6); } }
 .picker-profile:focus-visible .avatar { box-shadow: var(--ring), 0 calc(30 * var(--px)) calc(60 * var(--px)) rgba(0, 0, 0, 0.6); } /* the ring is the outline (app.css) */
 .picker-profile:focus-visible { color: var(--text); box-shadow: none; }
 .picker-name { font-size: max(16px, calc(26 * var(--px))); font-weight: 600; }
@@ -681,7 +686,8 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 
 /* ---------- Lists: glass rows; the selected row's card gets the ring like any card ---------- */
 .list-item { border-radius: var(--radius); background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
-.list-item:hover, .list-item:focus-within { background: rgba(255, 255, 255, 0.1); }
+.list-item:focus-within { background: rgba(255, 255, 255, 0.1); }
+@media (hover: hover) and (pointer: fine) { .list-item:hover { background: rgba(255, 255, 255, 0.1); } }
 .list-index { color: var(--text-tinted); font-size: var(--t-caption); }
 .list-item .card-art { box-shadow: 0 calc(8 * var(--px)) calc(20 * var(--px)) rgba(0, 0, 0, 0.4); }
 .list-item .card:focus-visible .card-art, html.kbd .list-item .card:focus-visible .card-art { transform: scale(1.04); }
@@ -725,7 +731,7 @@ body[data-layout="orbit"] .remote-sub, body[data-layout="orbit"] .remote-status 
 /* ---------- Live TV (v0.16.0) ---------- */
 .live-groups, .live-list, .guide-view .guide-body, .guide-view .guide-tools { padding-left: var(--gutter); padding-right: var(--gutter); }
 .live-row { background: var(--glass-clear); box-shadow: inset 0 0 0 1px var(--glass-edge); min-height: calc(76 * var(--px)); transition: transform var(--select), background var(--select); }
-.live-row:hover { background: rgba(255, 255, 255, 0.1); }
+@media (hover: hover) and (pointer: fine) { .live-row:hover { background: rgba(255, 255, 255, 0.1); } }
 .live-row:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring); transform: scale(1.01); }
 .live-row:focus-visible .muted, .live-row:focus-visible .live-num { color: inherit; opacity: 0.75; }
 .live-row:focus-visible .live-bar { background: rgba(0, 0, 0, 0.18); }
@@ -754,7 +760,7 @@ body[data-layout="orbit"] .remote-sub, body[data-layout="orbit"] .remote-status 
 .live-wall .live-card .live-bar { background: rgba(255, 255, 255, 0.24); }
 .live-wall .live-card .live-bar > span { background: #fff; }
 .live-wall .live-card .rec-dot { margin-left: 0.4em; }
-.live-wall .live-card:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4), var(--lift); }
+@media (hover: hover) and (pointer: fine) { .live-wall .live-card:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4), var(--lift); } }
 .live-wall .live-card:focus-visible, html.kbd .live-wall .live-card:focus-visible { transform: scale(var(--grow-btn)); box-shadow: var(--ring), var(--lift); z-index: 1; }
 
 /* ---------- Live TV's spotlight (v0.25.0) ---------- */

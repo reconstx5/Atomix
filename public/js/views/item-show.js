@@ -52,7 +52,7 @@ export function Seasons({ show, seasons, first, rise, selected }) {
       })}
     </div>
     <div class="season-panel" role="tabpanel" id=${panelId} aria-labelledby=${sel ? `season-tab-${sel}` : null}>
-      ${!sel ? null : !season ? html`<${Spinner} />` : [
+      ${!sel ? null : !season ? html`<${Spinner} label="Loading episodes" />` : [
         season.item.overview && season.item.overview !== show.overview ? html`<p class="season-overview muted">${season.item.overview}</p>` : null,
         isOrbit() ? html`<${EpisodeRow} key=${sel} episodes=${episodes} />` : html`<${EpisodeList} key=${sel} episodes=${episodes} />`,
       ]}

@@ -19,6 +19,8 @@
 :where(html[data-layout="orbit"]) .nav-link { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .btn { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .btn-sm { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+/* Orbit's buttons keep their heights and one-line labels (C1): app.css's size steps (and a TV's) stop here, theme.css sets its own. */
+:where(html[data-layout="orbit"]) :is(.btn, .btn-sm, .btn-lg) { --btn-h: 44px; --btn-h-sm: 44px; --btn-h-lg: 44px; flex-shrink: 1; max-width: none; white-space: nowrap; }
 :where(html[data-layout="orbit"]) input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])), :where(html[data-layout="orbit"]) select, :where(html[data-layout="orbit"]) textarea { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) textarea { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .field > label, :where(html[data-layout="orbit"]) .field-label { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
@@ -194,7 +196,7 @@ body[data-layout="orbit"] .orbit-more-link span { min-width: 0; overflow-wrap: a
 body[data-layout="orbit"] .orbit-more-link .icon { flex: none; }
 body[data-layout="orbit"] .orbit-more-link[aria-current="page"] { background: var(--surface); }
 body[data-layout="orbit"] .orbit-more-link[aria-current="page"] .icon { color: var(--accent); }
-body[data-layout="orbit"] .orbit-more-link:hover { background: var(--surface); }
+@media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .orbit-more-link:hover { background: var(--surface); } }
 body[data-layout="orbit"] .orbit-menu .nav-link {
   position: relative; height: max(44px, calc(64 * var(--px))); padding: 0 calc(19 * var(--px)); gap: calc(16 * var(--px));
   border-radius: var(--r-full); font-size: var(--t-body); overflow: hidden;
@@ -204,16 +206,18 @@ body[data-layout="orbit"] .orbit-menu .nav-label { min-width: 0; overflow: hidde
 /* Open (the remote is in it) or under a mouse: it grows and shows the names. */
 /* Open with the remote (html.menu-open), under a mouse, or with keyboard focus in it (html.kbd: Tab); names show and
    the page doesn't dim. Only keyboard focus counts, so a mouse click doesn't leave it open. */
-html.menu-open body[data-layout="orbit"] .orbit-menu, body[data-layout="orbit"] .orbit-menu:hover, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within { width: var(--menu-open-w); padding: calc(14 * var(--px)); }
-html.menu-open body[data-layout="orbit"] .orbit-menu .nav-label, body[data-layout="orbit"] .orbit-menu:hover .nav-label, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within .nav-label { opacity: 1; }
+html.menu-open body[data-layout="orbit"] .orbit-menu, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within { width: var(--menu-open-w); padding: calc(14 * var(--px)); }
+@media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .orbit-menu:hover { width: var(--menu-open-w); padding: calc(14 * var(--px)); } }
+html.menu-open body[data-layout="orbit"] .orbit-menu .nav-label, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within .nav-label { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .orbit-menu:hover .nav-label { opacity: 1; } }
 body[data-layout="orbit"] .orbit-divider { height: 1px; margin: calc(6 * var(--px)) calc(16 * var(--px)); }
 /* The page you're on: a small dot. */
 body[data-layout="orbit"] .orbit-menu .nav-link[aria-current="page"]::after {
   content: ""; position: absolute; top: calc(10 * var(--px)); right: calc(8 * var(--px)); width: calc(8 * var(--px)); height: calc(8 * var(--px)); border-radius: 50%;
 }
 html.menu-open body[data-layout="orbit"] .orbit-menu .nav-link[aria-current="page"]::after,
-body[data-layout="orbit"] .orbit-menu:hover .nav-link[aria-current="page"]::after,
 html.kbd body[data-layout="orbit"] .orbit-menu:focus-within .nav-link[aria-current="page"]::after { top: calc(50% - 4 * var(--px)); right: calc(22 * var(--px)); }
+@media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .orbit-menu:hover .nav-link[aria-current="page"]::after { top: calc(50% - 4 * var(--px)); right: calc(22 * var(--px)); } }
 body[data-layout="orbit"] .orbit-cluster {
   position: fixed; z-index: 2; top: calc(36 * var(--px)); right: calc(52 * var(--px));
   display: flex; align-items: center; gap: calc(16 * var(--px)); height: max(44px, calc(56 * var(--px))); padding: 0 calc(8 * var(--px)) 0 calc(24 * var(--px)); border-radius: var(--r-full);
@@ -243,7 +247,8 @@ body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * va
   body[data-layout="orbit"] .orbit-menu li.orbit-more { display: block; order: 1; }
   body[data-layout="orbit"] .orbit-list > li:first-child { order: -2; }
   body[data-layout="orbit"] .orbit-pinned > li:has([data-nav="search"]) { order: -1; }
-  html.menu-open body[data-layout="orbit"] .orbit-menu, body[data-layout="orbit"] .orbit-menu:hover, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within { width: max-content; padding: 8px; } /* off-scale: Orbit's own spacing */
+  html.menu-open body[data-layout="orbit"] .orbit-menu, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within { width: max-content; padding: 8px; } /* off-scale: Orbit's own spacing */
+  @media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .orbit-menu:hover { width: max-content; padding: 8px; } } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .orbit-menu .nav-link { height: 48px; padding: 0 14px; gap: 8px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .orbit-menu .nav-link .icon { width: 22px; height: 22px; }
   body[data-layout="orbit"] .orbit-menu .nav-label { display: none; opacity: 1; }
@@ -406,17 +411,32 @@ body[data-layout="orbit"] .mini {
 }
 body[data-layout="orbit"] .mini-now { grid-area: now; min-width: 0; }
 body[data-layout="orbit"] .mini-center { grid-area: center; }
-body[data-layout="orbit"] .mini:not(:focus-within, :hover) :is(.mini-seek, .mini-side, .mini-buttons > :not(.mbtn-play)) { display: none; }
-body[data-layout="orbit"] .mini:is(:focus-within, :hover) { width: calc(560 * var(--px)); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "center" "side"; row-gap: calc(12 * var(--px)); padding: calc(20 * var(--px)); }
-body[data-layout="orbit"] .mini:is(:focus-within, :hover) .mini-side { grid-area: side; justify-content: center; }
+@media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .mini:not(:focus-within, :hover) :is(.mini-seek, .mini-side, .mini-buttons > :not(.mbtn-play)) { display: none; } }
+@media (hover: hover) and (pointer: fine) {
+  body[data-layout="orbit"] .mini:is(:focus-within, :hover) { width: calc(560 * var(--px)); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "center" "side"; row-gap: calc(12 * var(--px)); padding: calc(20 * var(--px)); }
+  body[data-layout="orbit"] .mini:is(:focus-within, :hover) .mini-side { grid-area: side; justify-content: center; }
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  body[data-layout="orbit"] .mini[class] { width: calc(560 * var(--px)); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "center" "side"; row-gap: calc(12 * var(--px)); padding: calc(20 * var(--px)); }
+  body[data-layout="orbit"] .mini[class] .mini-side { grid-area: side; justify-content: center; }
+}
 body[data-layout="orbit"] .mini-line { display: block; position: absolute; top: auto; left: calc(98 * var(--px)); right: calc(86 * var(--px)); bottom: calc(14 * var(--px)); height: max(3px, calc(4 * var(--px))); border-radius: 2px; overflow: hidden; } /* off-scale: Orbit's own radius */
-body[data-layout="orbit"] .mini:is(:focus-within, :hover) .mini-line { display: none; }
+@media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .mini:is(:focus-within, :hover) .mini-line { display: none; } }
+@media not all and (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .mini[class] .mini-line { display: none; } }
+/* No mouse (touch, a TV): the pill is always open, until a key press (html.kbd: the remote, Tab) puts it back to the closed pill that focus opens. A touch clears html.kbd. */
+@media not all and (hover: hover) and (pointer: fine) {
+  html.kbd body[data-layout="orbit"] .mini:not(:focus-within) { width: calc(460 * var(--px)); grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "now center"; row-gap: calc(16 * var(--px)); padding: calc(14 * var(--px)); }
+  html.kbd body[data-layout="orbit"] .mini:not(:focus-within) :is(.mini-seek, .mini-side, .mini-buttons > :not(.mbtn-play)) { display: none; }
+  html.kbd body[data-layout="orbit"] .mini:not(:focus-within) .mini-line { display: block; }
+}
 /* Room at the bottom of the page so the pill never covers the last row. */
 html.has-mini body[data-layout="orbit"].signed-in main { padding-bottom: 0; }
 html.has-mini body[data-layout="orbit"] :is(.view:not(.home-view), .home-rows) { padding-bottom: calc(150 * var(--px)); }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] .mini { left: 12px !important; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); width: auto; }
-  body[data-layout="orbit"] .mini:is(:focus-within, :hover) { width: auto; }
+  @media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .mini:is(:focus-within, :hover) { width: auto; } }
+  @media not all and (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .mini[class] { width: auto; } }
+  @media not all and (hover: hover) and (pointer: fine) { html.kbd body[data-layout="orbit"] .mini:not(:focus-within) { width: auto; } }
   html.has-mini body[data-layout="orbit"].signed-in main { padding-bottom: calc(190px + env(safe-area-inset-bottom)); } /* off-scale: Orbit's own spacing */
 }
 
@@ -425,7 +445,7 @@ body[data-layout="orbit"] .list-items { gap: calc(10 * var(--px)); padding-top: 
 body[data-layout="orbit"] .list-item { grid-template-columns: max(28px, calc(48 * var(--px))) minmax(0, 1fr) auto; gap: calc(18 * var(--px)); padding: calc(10 * var(--px)) calc(16 * var(--px)) calc(10 * var(--px)) calc(8 * var(--px)); }
 body[data-layout="orbit"] .list-item .card-art { width: max(56px, calc(96 * var(--px))); }
 body[data-layout="orbit"] .list-item .landscape-card .card-art { width: max(100px, calc(170 * var(--px))); }
-body[data-layout="orbit"] .list-item .card:hover .card-art { transform: none; }
+@media (hover: hover) and (pointer: fine) { body[data-layout="orbit"] .list-item .card:hover .card-art { transform: none; } }
 body[data-layout="orbit"] .list-item .card-meta { padding: 0; }
 body[data-layout="orbit"] .list-item .card-art .card-play { width: max(28px, calc(44 * var(--px))); height: max(28px, calc(44 * var(--px))); }
 body[data-layout="orbit"] .row-subtitle { padding: 0 var(--gutter); font-size: var(--t-caption); }

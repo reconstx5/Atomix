@@ -102,6 +102,53 @@ for (const t of THEMES) for (const supports of MODES) {
   });
 }
 
+// A Confirm dialog's solid danger button (.btn-danger-solid): its words at rest, hovered (8% toward --text-high, or the
+// theme's own hover fill), focused (82% mixed with --text) and in the old-browser focus fallback (a brightness filter,
+// which moves the words too). Orbit's is red glass over its dialog, checked over the darkest and lightest environment.
+const mixed = (a, b, t) => ({ r: a.r * t + b.r * (1 - t), g: a.g * t + b.g * (1 - t), b: a.b * t + b.b * (1 - t), a: 1 });
+for (const t of THEMES) for (const supports of MODES) for (const media of [undefined, TV_MEDIA]) test(`${t} (${supports}${media ? ', TV size' : ''}): the words on a solid danger button`, () => {
+  const m = tokensOf(t, supports, { media });
+  const app = read('public/css/app.css');
+  const ink = /\.btn-danger-solid \{[^}]*color: var\(--on-danger\)/.test(app);
+  assert.ok(ink, 'app.css paints the words with --on-danger');
+  const ratio = (what, text, fill) => assert.ok(wcagRatio(text, fill) >= 4.5, `${what}: ${wcagRatio(text, fill).toFixed(2)}:1`);
+  if (layoutOf(t) === 'orbit') {
+    const css = read('themes/orbit/theme.css');
+    const page = colour(m, '--bg');
+    const veil = { ...page, a: 0.5 };
+    for (const [env, art] of [['darkest', 0], ['lightest', 255]]) {
+      const under = composite(colour(m, '--glass-tinted'), composite(veil, { r: art, g: art, b: art, a: 1 }));
+      for (const [what, re] of [['rest', /\.btn-danger-solid \{ --btn-bg: (rgba\([^)]*\))/], ['hover', /\.btn-danger-solid:hover \{ background: (rgba\([^)]*\))/]]) {
+        ratio(`${what}, ${env} environment`, opaque(colour(m, '--text'), under), composite(parseColor(re.exec(css)[1]), under));
+      }
+    }
+    return;
+  }
+  const danger = colour(m, '--danger');
+  const on = colour(m, '--on-danger');
+  ratio('rest', on, danger);
+  ratio('hover', on, mixed(danger, colour(m, '--text-high'), 0.92));
+  ratio('focus', on, mixed(danger, colour(m, '--text'), 0.82));
+  const k = Number(/\.btn-danger-solid:focus-visible \{[^}]*brightness\(([\d.]+)\)/.exec(app)[1]);
+  const lit = (c) => ({ r: Math.min(255, c.r * k), g: Math.min(255, c.g * k), b: Math.min(255, c.b * k), a: 1 });
+  ratio('focus fallback', lit(on), lit(danger));
+  for (const f of chainOf(themeFile(t))) { // a theme's own hover fill
+    const own = /\.btn-danger-solid:hover \{ background: (#[0-9a-f]+)/.exec(fs.readFileSync(f, 'utf8'));
+    if (own) ratio(`${path.basename(path.dirname(f))}'s hover`, on, parseColor(own[1]));
+  }
+});
+
+// A focused button's fill where color-mix() is unknown: opaque, and visibly off the resting --surface-3 in every theme.
+for (const t of THEMES) for (const supports of MODES) test(`${t} (${supports}): the old-browser focus fill of a button`, () => {
+  const m = tokensOf(t, supports);
+  const step = /^\.btn:focus-visible \{ background: var\((--[\w-]+)/m.exec(read('public/css/app.css'))[1];
+  const rest = opaque(colour(m, '--surface-3'), colour(m, '--app-bg'));
+  const fill = colour(m, step);
+  assert.ok(fill.a === 1, `${step} is opaque`);
+  assert.ok(wcagRatio(fill, rest) >= 1.3, `${step} on --surface-3: ${wcagRatio(fill, rest).toFixed(2)}:1`);
+  assert.ok(wcagRatio(colour(m, '--text'), fill) >= 4.5, `--text on ${step}: ${wcagRatio(colour(m, '--text'), fill).toFixed(2)}:1`);
+});
+
 // Orbit's glass. The environment (sign-in, profiles, music) is the artwork under a veil of the page colour
 // (theme.css `.environment::after`: color-mix(--bg 50%)), so its darkest point is black art and its lightest white art,
 // each under that veil. Solid glass is --glass-solid; Tinted glass is the --glass-tinted colour at .55 (the spec's figure,

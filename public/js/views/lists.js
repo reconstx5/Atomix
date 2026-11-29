@@ -128,7 +128,7 @@ function ListPage({ list }) {
         label: 'Delete',
         icon: 'trash',
         onSelect: async () => {
-          if (await confirmDialog('Delete this playlist?', `“${list.name}” will be gone for everyone.`, { confirm: 'Delete', danger: true })) {
+          if (await confirmDialog('Delete this playlist?', `“${list.name}” will be gone for everyone.`, { confirm: 'Delete playlist', danger: true })) {
             await attempt(async () => {
               await api.del(`/api/lists/${list.id}`);
               navigate('#/lists', { replace: true });

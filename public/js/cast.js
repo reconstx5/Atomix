@@ -151,7 +151,7 @@ export function openCastPicker(target, { position = null, audioIndex = null, sub
 
   async function load(refresh) {
     admin = await isAdmin();
-    clear(list).append(h('p', { class: 'cast-looking', role: 'status' }, spinner('Looking for devices', { inline: true }), 'Looking for devices…'));
+    clear(list).append(h('p', { class: 'cast-looking' }, spinner('Looking for devices', { inline: true }), h('span', { 'aria-hidden': 'true' }, 'Looking for devices…')));
     let r;
     try {
       r = await api.get(`/api/cast/devices${refresh ? '?refresh=1' : ''}`);

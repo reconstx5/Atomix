@@ -89,7 +89,7 @@ function Sections({ data: { d, tasks, live }, refresh, later }) {
     later.current = setTimeout(refresh, 800);
   };
   const refreshMetadata = async () => {
-    if (await confirmDialog('Refresh all metadata?', 'This re-downloads descriptions and artwork for everything. It can take a while for big libraries.', { confirm: 'Refresh' })) {
+    if (await confirmDialog('Refresh all metadata?', 'This re-downloads descriptions and artwork for everything. It can take a while for big libraries.', { confirm: 'Refresh metadata' })) {
       await api.post('/api/scan', { refreshMetadata: true });
       TOASTS.refreshStarted();
     }

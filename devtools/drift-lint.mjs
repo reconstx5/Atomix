@@ -3,8 +3,8 @@
 // for each hit, then a JSON summary ({ total, rules, files }). test/drift.test.js imports lint()/summarise() and ratchets
 // the counts against test/fixtures/drift-baseline.json (a count may only fall).
 //
-// Scope: public/css/app.css and public/css/orbit.css (tokens.css defines the tokens, so it is not scanned), and every
-// .js file under public/js (recursively; S04-* only). One hit is one declaration (S00-01/02/03), one line (S00-04), one
+// Scope: public/css/app.css and public/css/orbit.css (tokens.css defines the tokens, so it is not scanned), themes/*/theme.css
+// (S00-05 only), and every .js file under public/js (recursively; S04-* only). One hit is one declaration (S00-01/02/03), one line (S00-04), one
 // rule (S00-05) or one string (S04-*).
 //
 // Rulings (each documented here so the counts mean the same thing in every task):
@@ -30,8 +30,14 @@
 //          calc() built on a var() token (Orbit's calc(N * var(--px))). 999px is a hit (use the pill token).
 //  S00-04  a line of CSS (comments removed) with #hex, rgb(), rgba(), hsl() or hsla() after a ':' and no `/* raw: ... */`
 //          on that line. One hit per line. (test/theme-tokens.test.js counts per declaration; the two baselines differ.)
-//  S00-05  a style rule whose selector contains :hover (not :not(:hover)) and which is not inside an @media that holds both
+//  S00-05  (app.css, orbit.css and themes/*/theme.css) a style rule whose selector contains :hover (not :not(:hover)) and which is not inside an @media that holds both
 //          (hover: hover) and (pointer: fine). One hit per rule; the value is the selector.
+//  S00-10  a `confirmDialog(` call (any .js under public/js; the definition and imports are not calls) whose parenthesised
+//          arguments, read to the balancing `)` across lines and with string contents blanked, have no `confirm:` option
+//          (the shorthand `{ confirm }` / `confirm,` counts). A Confirm names its action (C6); the label has no default.
+//  S00-11  a `spinner(` call whose first argument (the label) is missing or is only the options object, or a `<${Spinner} …>`
+//          element with no `label=` (any .js under public/js; the definition and imports are not calls, and the decorative ring
+//          inside a Button, `class="spinner btn-spinner"`, is markup, not a call). A spinner names what it waits for (C8): no default.
 //  S04-02  (listing) `err.message`, `error.message` or `e.message` shown to the person (toast/textContent/h()/showError/
 //          a template) with no "Couldn't" in the three lines before to the line after. Regex tests, postMessage, request
 //          bodies and `message: ...` fields are not display.
@@ -42,7 +48,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const RULES = ['S00-01', 'S00-02', 'S00-03', 'S00-04', 'S00-05', 'S04-02', 'S04-05', 'S04-06'];
+export const RULES = ['S00-01', 'S00-02', 'S00-03', 'S00-04', 'S00-05', 'S00-10', 'S00-11', 'S04-02', 'S04-05', 'S04-06'];
 
 /** font-size values accepted although they are literals: { file, value, reason }. Matched on the exact value text. */
 export const FONT_SIZE_ALLOW = [
@@ -120,7 +126,9 @@ function lintCss(file, raw) {
   const hits = [];
   const text = blank(raw);
   const rawLines = raw.split('\n');
+  const themeFile = file.startsWith('themes/'); // theme.css files: S00-05 only (their sizes and colours are the theme's own)
   const add = (rule, index, value) => {
+    if (themeFile && rule !== 'S00-05') return;
     const line = lineOf(text, index);
     if (OFF_SCALE_RULES.includes(rule) && offScale(rawLines[line - 1])) return;
     hits.push({ rule, file, line, value: value.replace(/\s+/g, ' ').trim() });
@@ -161,7 +169,7 @@ function lintCss(file, raw) {
     } else if (ch === '}') { stack.pop(); start = i + 1; }
     else if (ch === ';') start = i + 1;
   }
-  return hits;
+  return themeFile ? hits.filter((h) => h.rule === 'S00-05') : hits;
 }
 
 // ---------- JS ----------
@@ -194,6 +202,61 @@ function lintJs(file, raw) {
       for (const s of seen) if (BARE_AMP.test(s)) hits.push({ rule: 'S04-06', file, line: n, value: s.length > 100 ? s.slice(0, 100) : s });
     }
   });
+  hits.push(...confirmCalls(file, clean.join('\n')));
+  hits.push(...spinnerCalls(file, clean.join('\n')));
+  return hits;
+}
+
+// S00-11: spinner( calls and <${Spinner} elements without a label. Read as confirmCalls does (strings blanked, to the balancing paren).
+function spinnerCalls(file, text) {
+  const hits = [];
+  const hit = (index) => hits.push({ rule: 'S00-11', file, line: text.slice(0, index).split('\n').length, value: text.slice(index, index + 80).split('\n')[0].trim() });
+  for (const m of text.matchAll(/(?<![\w$.])spinner\s*\(/g)) {
+    if (/function\s+$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue; // the definition
+    let depth = 1, i = m.index + m[0].length, first = '', done = false;
+    while (i < text.length && depth > 0) {
+      const ch = text[i];
+      if (ch === "'" || ch === '"' || ch === '`') { // a string: skip to its end (a backslash escapes); it still counts as an argument
+        let j = i + 1;
+        while (j < text.length && text[j] !== ch) j += text[j] === '\\' ? 2 : 1;
+        if (!done) first += ch + ch;
+        i = j + 1;
+        continue;
+      }
+      if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if (ch === ')' || ch === ']' || ch === '}') depth--;
+      else if (ch === ',' && depth === 1) done = true;
+      if (depth > 0 && !done) first += ch;
+      i++;
+    }
+    if (!first.trim() || first.trim().startsWith('{')) hit(m.index); // no first argument, or only the options
+  }
+  for (const m of text.matchAll(/<\$\{Spinner\}([^>]*)>/g)) if (!/\blabel\s*=/.test(m[1])) hit(m.index);
+  return hits;
+}
+
+// S00-10: confirmDialog( calls without a confirm option. `text` has its comments blanked (line numbers kept).
+function confirmCalls(file, text) {
+  const hits = [];
+  for (const m of text.matchAll(/\bconfirmDialog\s*\(/g)) {
+    if (/(?:function\s+|\.)$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue; // the definition
+    let depth = 1, i = m.index + m[0].length, args = '';
+    while (i < text.length && depth > 0) {
+      const ch = text[i];
+      if (ch === "'" || ch === '"' || ch === '`') { // a string: skip to its end (a backslash escapes), keep nothing of it
+        let j = i + 1;
+        while (j < text.length && text[j] !== ch) j += text[j] === '\\' ? 2 : 1;
+        args += ch + ch;
+        i = j + 1;
+        continue;
+      }
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      if (depth > 0) args += ch;
+      i++;
+    }
+    if (!/\bconfirm\s*:|[{,]\s*confirm\s*(?=[,}])/.test(args)) hits.push({ rule: 'S00-10', file, line: text.slice(0, m.index).split('\n').length, value: text.slice(m.index, m.index + 80).split('\n')[0].trim() });
+  }
   return hits;
 }
 
@@ -224,6 +287,12 @@ export function collect(root) {
   const out = {};
   const read = (rel) => { out[rel] = fs.readFileSync(path.join(root, rel), 'utf8'); };
   for (const f of CSS_FILES) if (fs.existsSync(path.join(root, f))) read(f);
+  if (fs.existsSync(path.join(root, 'themes'))) {
+    for (const d of fs.readdirSync(path.join(root, 'themes'), { withFileTypes: true })) {
+      const rel = `themes/${d.name}/theme.css`;
+      if (d.isDirectory() && fs.existsSync(path.join(root, rel))) read(rel);
+    }
+  }
   const walk = (dir) => {
     for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
       const rel = `${dir}/${e.name}`;

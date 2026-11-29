@@ -80,7 +80,7 @@ export function useTypedText(value, onSettle) {
 
 /** The results: the empty state, the songs list, or the grid. */
 export function Results({ items, busy, opts, lib, isMusic, filtered, clearAction = null }) {
-  if (busy) return html`<${Spinner} />`;
+  if (busy) return html`<${Spinner} label="Loading library" />`;
   if (!items.length) {
     return html`<${EmptyState}
       title=${filtered ? 'Nothing matches' : 'This library is empty'}
@@ -177,7 +177,7 @@ export async function scan(id) {
 }
 
 export function CollectionsResults({ data }) {
-  if (!data) return html`<${Spinner} />`;
+  if (!data) return html`<${Spinner} label="Loading collections" />`;
   const { cols, collectionCard } = data;
   if (!cols.length) return html`<${EmptyState} title="No collections yet" text="Collections appear here as your movies are matched; admins can make their own in Settings → Libraries." />`;
   return html`<${Island} class="grid grid-poster" role="list" make=${() => cols.map(collectionCard)} deps=${[cols]} />`;
@@ -199,7 +199,7 @@ export function subscribeDialog(lib, done) {
     const q = search.value.trim();
     clear(found);
     if (q.length < 2) return;
-    found.append(h('li', {}, spinner('Searching', { inline: true })));
+    found.append(h('li', {}, spinner('Searching podcasts', { inline: true })));
     let list = [];
     try {
       list = await api.get(`/api/podcasts/directory${qs({ q })}`);

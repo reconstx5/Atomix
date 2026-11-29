@@ -3,14 +3,14 @@
 // built what it measures, so `--phase N` runs only the legs due by phase N.
 //   BASE=http://localhost:8820 node devtools/polish-host.mjs [leg ...] [--phase N]
 // Legs (phase tag): reflow 0 (S01-06), tokens 1 (S00-07), buttons 2 (S00-08, S00-09), confirm 2 (S00-10), spinners 2
-// (S00-11 / S04-03). No legs named = all of them; no --phase = every phase.
+// (S00-11 / S04-03), hover 2 (S00-05, T5: a tap leaves no hover look, in midnight, orbit and arctic). No legs named = all of them; no --phase = every phase.
 // Failures print one line `ID · expected · actual`; passes are quiet except the final summary line. Exit 1 on a
 // failure (2 on a bad command line or BASE).
 // Settings pages are answered by settings-fixtures.mjs (made-up data, writes answered locally). The only write that
 // reaches the server is PATCH /api/me (theme, reduceMotion, textScale); the profile's values are put back at the end.
 // Needs Playwright through NODE_PATH (see devtools/README.md). Never runs against the live server on :8787.
 
-const LEGS = { reflow: 0, tokens: 1, buttons: 2, confirm: 2, spinners: 2 };
+const LEGS = { reflow: 0, tokens: 1, buttons: 2, confirm: 2, spinners: 2, hover: 2 };
 const argv = process.argv.slice(2);
 let phase = Infinity;
 const named = [];
@@ -89,7 +89,7 @@ async function visit(page, hash) {
   await page.keyboard.press('Escape').catch(() => {}); // end the splash
   await page.waitForFunction(() => !document.querySelector('#splash:not([hidden])') || getComputedStyle(document.querySelector('#splash')).opacity === '0', null, { timeout: 8000 }).catch(() => {});
   await page.waitForFunction(() => { const c = document.querySelector('main')?.firstElementChild; return c && c.getAttribute('role') !== 'status'; }, null, { timeout: 10000 }).catch(() => {});
-  await page.waitForFunction(() => !/Loading…|Looking for devices…/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(() => !/Loading stats|Looking for devices…/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(500);
 }
 
@@ -240,7 +240,7 @@ const dangerLook = (withProbe) => {
     out.push({ text: 'btn-danger (probe)', bg: kcs.backgroundColor, color: kcs.color, danger });
     kind.remove();
   }
-  for (const el of document.querySelectorAll('.btn-danger, .btn.danger, .btn-ghost.danger')) {
+  for (const el of document.querySelectorAll('.btn-danger')) {
     if (el.closest('dialog')) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 1 || r.height <= 1) continue;
@@ -295,6 +295,110 @@ async function buttons() {
     const ok = alpha(d.bg) === 0 && d.color === d.danger;
     verify(`S00-09 ${d.hash} "${d.text}"`, ok, 'outline: transparent background, --danger text', `background ${d.bg}, text ${d.color === d.danger ? '--danger' : d.color}`);
   }
+  await kindsAndBusy();
+}
+/** In the page: each kind's resting look against its token, and each kind's fill when focused from the keyboard. */
+const kindsLook = async () => {
+  const tok = (prop, v) => {
+    const i = document.createElement('i');
+    i.style.setProperty(prop, v);
+    document.body.append(i);
+    const out = getComputedStyle(i).getPropertyValue(prop);
+    i.remove();
+    return out;
+  };
+  const bad = [];
+  const eq = (what, got, want) => { if (got !== want) bad.push(`${what} ${got}, want ${want}`); };
+  const KINDS = [['secondary', 'var(--surface-3)', 'var(--text)'], ['primary', 'var(--accent-solid)', 'var(--on-accent)'], ['ghost', 'transparent', 'var(--text)'], ['danger', 'transparent', 'var(--danger)'], ['danger-solid', 'var(--danger)', null]];
+  for (const [k, bg, fg] of KINDS) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: `btn btn-${k}`, textContent: 'Probe' });
+    b.style.transition = 'none';
+    document.querySelector('main').append(b);
+    const cs = getComputedStyle(b);
+    eq(`${k} fill`, cs.backgroundColor, tok('background-color', bg));
+    if (fg) eq(`${k} text`, cs.color, tok('color', fg));
+    if (k === 'ghost') eq('ghost border', cs.borderTopColor, tok('border-top-color', 'var(--border-strong)'));
+    const rest = cs.backgroundColor;
+    b.focus({ focusVisible: true });
+    if (getComputedStyle(b).backgroundColor === rest) bad.push(`${k}: the focus does not change the fill`);
+    b.disabled = true;
+    eq(`${k} disabled`, getComputedStyle(b).opacity, '0.55');
+    b.remove();
+  }
+  return bad;
+};
+/** In the page: a busy button from both makers: same markup, label kept, same size, a silent ring, presses blocked. */
+const busyLook = async () => {
+  const [{ html, render }, { Button }, { button }] = await Promise.all([import('/js/ui.js'), import('/js/ui/basics.js'), import('/js/components.js')]);
+  const bad = [];
+  const box = document.createElement('div');
+  document.querySelector('main').append(box);
+  let hits = 0;
+  for (const size of ['sm', 'md', 'lg']) {
+    for (const opt of [{ label: 'Save', icon: 'check' }, { label: 'Save' }, { label: '', icon: 'check', title: 'Save' }, { label: 'Open', href: '#/lists' }, { label: 'Save', attrs: { onClick: () => hits++ } }]) {
+      const what = `${size} ${JSON.stringify(opt)}`;
+      hits = 0;
+      const draw = (busy) => {
+        render(null, box);
+        render(html`<${Button} ...${opt} size=${size} busy=${busy} onClick=${() => hits++} />`, box);
+        return box.firstElementChild;
+      };
+      const r0 = draw(false).getBoundingClientRect();
+      const el = draw(true);
+      const r1 = el.getBoundingClientRect();
+      if (Math.abs(r0.width - r1.width) > 0.1 || Math.abs(r0.height - r1.height) > 0.1) bad.push(`${what}: ${r0.width}x${r0.height} idle, ${r1.width}x${r1.height} busy`);
+      if (el.getAttribute('aria-busy') !== 'true' || el.textContent !== opt.label) bad.push(`${what}: aria-busy ${el.getAttribute('aria-busy')}, text "${el.textContent}"`);
+      const ring = el.querySelector('.spinner');
+      if (!ring || ring.getAttribute('aria-hidden') !== 'true' || el.querySelector('[role=status]') || el.querySelector('.icon')) bad.push(`${what}: the ring is not a silent stand-in for the icon`);
+      const at = location.hash;
+      el.click();
+      if (hits || location.hash !== at) bad.push(`${what}: a press got through`);
+      const { label, ...rest } = opt;
+      for (const busy of [true, false]) {
+        const norm = (n) => [...n.attributes].map((x) => `${x.name}=${x.value}`).sort().join('|') + n.innerHTML;
+        const one = draw(busy);
+        const two = button(label, { ...rest, size, busy });
+        if (norm(two) !== norm(one)) bad.push(`${what} busy=${busy}: button() draws ${two.outerHTML}, Button ${one.outerHTML}`);
+      }
+    }
+  }
+  render(null, box);
+  box.remove();
+  return bad;
+};
+/** C1's kinds (the themes without their own button skin) and the Loading state, plus hover and press in Midnight. */
+async function kindsAndBusy() {
+  for (const theme of ['midnight', 'daylight', 'harbour', 'obsidian']) {
+    const s = await session({ theme });
+    try {
+      await visit(s.page, '#/settings/profile');
+      const bad = await s.page.evaluate(kindsLook);
+      verify(`C1 kinds @ ${theme}`, !bad.length, "the kind's tokens, a fill change on focus, 0.55 disabled", bad.join('; '));
+      if (theme !== 'midnight') continue;
+      const busy = await s.page.evaluate(busyLook);
+      verify('C1 Loading', !busy.length, 'label kept, aria-busy, same size, a silent ring, presses blocked', busy.join('; '));
+      // Pressed with reduced motion (the sessions ask for it): nothing shrinks, the fill darkens. A disabled button: no hover.
+      await s.page.evaluate(() => {
+        document.querySelector('main').insertAdjacentHTML('afterbegin', '<div id="press-probe" style="position:fixed;z-index:9999;top:200px;left:400px"><button type="button" class="btn" style="transition:none">Press</button> <button type="button" class="btn" disabled style="transition:none">Off</button></div>');
+      });
+      const of = (i) => s.page.evaluate((n) => { const c = getComputedStyle(document.querySelectorAll('#press-probe .btn')[n]); return { bg: c.backgroundColor, image: c.backgroundImage, transform: c.transform }; }, i);
+      const rest = await of(0);
+      const offRest = await of(1);
+      const point = async (i) => { const b = await s.page.locator('#press-probe .btn').nth(i).boundingBox(); await s.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); };
+      await point(1);
+      const off = await of(1);
+      verify('C1 disabled has no hover', off.bg === offRest.bg, offRest.bg, off.bg);
+      await point(0);
+      const over = await of(0);
+      verify('C1 hover changes the fill', over.bg !== rest.bg, 'a lighter fill', over.bg);
+      await s.page.mouse.down();
+      const down = await of(0);
+      await s.page.mouse.up();
+      verify('C1 pressed, reduced motion', down.transform === 'none' && down.image !== 'none', 'no scale, a darker fill', `${down.transform}, ${down.image}`);
+    } finally {
+      await s.browser.close();
+    }
+  }
 }
 
 // ---------------- confirm (S00-10, phase 2) ----------------
@@ -307,7 +411,7 @@ async function confirm() {
     for (const tab of ['profiles', 'users', 'libraries', 'server']) {
       await visit(s.page, `#/settings/${tab}`);
       const opened = await s.page.evaluate(() => {
-        const b = [...document.querySelectorAll('main .btn.danger, main .btn-danger')].find((x) => x.getBoundingClientRect().width > 1 && !x.disabled);
+        const b = [...document.querySelectorAll('main .btn-danger')].find((x) => x.getBoundingClientRect().width > 1 && !x.disabled);
         if (!b) return false;
         b.click();
         return true;
@@ -392,8 +496,63 @@ async function spinners() {
   verify('S00-11 spinners seen on the gallery pages', sightings > 0, 'at least one while the pages load', 'none seen');
 }
 
+// ---------------- hover (S00-05 / T5, phase 2) ----------------
+// A phone has no hover: a tap on a button, a card and a Settings tab must leave the element looking as it did before.
+// Taps with a real touch screen (hasTouch, isMobile), stops the click from doing anything, removes focus, lets the transitions
+// settle, and compares what the element (and the parts of it a hover restyles) computes before and after.
+const LOOK = ['backgroundColor', 'color', 'transform', 'boxShadow', 'textDecorationLine', 'borderTopColor', 'opacity', 'backdropFilter', 'filter'];
+async function hover() {
+  const cases = [
+    { name: 'button', hash: '#/settings/profile', sel: 'main .btn', parts: [] },
+    { name: 'card', hash: '#/', sel: 'main .card', parts: ['.card-art', '.card-play', '.card-title'] },
+    { name: 'Settings tab', hash: '#/settings/profile', sel: '.settings-tab:not([aria-current="page"])', parts: [] },
+  ];
+  for (const theme of ['midnight', 'orbit', 'arctic']) { // the themes carry their own hover looks
+    const s = await session({ touch: true, theme });
+    try {
+      for (const c of cases) await tapCase(s, c, theme);
+    } finally {
+      await s.browser.close();
+    }
+  }
+}
+async function tapCase(s, c, theme) {
+  await visit(s.page, c.hash);
+  await s.page.evaluate(() => addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); }, true));
+  const look = ({ sel, parts, props }) => {
+    const el = [...document.querySelectorAll(sel)].find((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(e).visibility !== 'hidden'; });
+    if (!el) return null;
+    const out = {};
+    for (const [label, node] of [['', el], ...parts.map((p) => [p, el.querySelector(p)])]) {
+      if (!node) continue;
+      const cs = getComputedStyle(node);
+      for (const k of props) out[`${label || 'self'}.${k}`] = cs[k];
+    }
+    return out;
+  };
+  const arg = { sel: c.sel, parts: c.parts, props: LOOK };
+  const found = await s.page.evaluate(({ sel }) => {
+    const el = [...document.querySelectorAll(sel)].find((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(e).visibility !== 'hidden'; });
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 40), hover: matchMedia('(hover: hover) and (pointer: fine)').matches };
+  }, arg);
+  if (!found) { verify(`S00-05 ${theme} ${c.name}`, false, `a ${c.name} on ${c.hash} to tap`, 'none found'); return; }
+  verify(`S00-05 ${theme} ${c.name} device`, !found.hover, 'the touch session matches no (hover: hover) and (pointer: fine)', 'it does');
+  await s.page.waitForTimeout(400);
+  const before = await s.page.evaluate(look, arg);
+  await s.page.touchscreen.tap(found.x, found.y);
+  await s.page.waitForTimeout(100);
+  await s.page.evaluate(() => document.activeElement?.blur());
+  await s.page.waitForTimeout(900);
+  const after = await s.page.evaluate(look, arg);
+  const diff = Object.keys(before).filter((k) => before[k] !== after[k]).map((k) => `${k} ${before[k]} -> ${after[k]}`);
+  verify(`S00-05 ${theme} ${c.name} after a tap`, diff.length === 0, 'no hover look left on the element', diff.slice(0, 3).join('; '));
+}
+
 // ---------------- run ----------------
-const RUN = { reflow, tokens, buttons, confirm, spinners };
+const RUN = { reflow, tokens, buttons, confirm, spinners, hover };
 let crashed = null;
 try {
   await savePrefs();

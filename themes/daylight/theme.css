@@ -9,6 +9,7 @@
   --border: rgba(15, 23, 42, 0.12);
   --accent-text: #ffffff; /* black or white, whichever reads on the accent (APCA Lc >= 60) */
   --danger: #c8283b;
+  --on-danger: #ffffff; /* its red is dark */
   --success: #12805c;
   --radius: 12px;
   --radius-lg: 18px;

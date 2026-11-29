@@ -44,7 +44,7 @@ function OnTv({ tv }) {
 function Results({ found, libraries }) {
   if (!found) return null;
   if (found.short) return found.orbit ? null : html`<p class="muted center">Type at least two letters.</p>`;
-  if (found.loading) return html`<${Spinner} label="Searching" />`;
+  if (found.loading) return html`<${Spinner} label="Searching your libraries" />`;
   const { q, data, tv } = found;
   const sections = SECTIONS.map(([title, key, style]) => [title, data[key] || [], style]).filter(([, items]) => items.length);
   const tvCount = tv ? tv.channels.length + tv.programmes.length : 0;

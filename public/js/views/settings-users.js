@@ -25,7 +25,7 @@ export function Tab({ data: users, reload }) {
   }, [focus]);
   const edited = async (u) => (await userDialog(u)) === 'ok' && reload();
   async function remove(u) {
-    if (!(await confirmDialog(`Delete ${u.username}?`, 'Their watch history will be removed too.', { confirm: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog(`Delete ${u.username}?`, 'Their watch history will be removed too.', { confirm: 'Delete user', danger: true }))) return;
     const ids = users.map((x) => x.id);
     await api.del(`/api/users/${u.id}`);
     await reload();

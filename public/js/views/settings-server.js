@@ -134,7 +134,7 @@ export function Tab({ data }) {
     }
   }
   async function removeDevice(d) {
-    if (!(await confirmDialog(`Remove ${d.name}?`, 'It goes off the list. Devices on your network come back when Atomix finds them.', { confirm: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog(`Remove ${d.name}?`, 'It goes off the list. Devices on your network come back when Atomix finds them.', { confirm: 'Remove from cast devices', danger: true }))) return;
     try {
       await save(() => api.del(`/api/cast/devices/${encodeURIComponent(d.id)}`), 'Removed');
     } catch {

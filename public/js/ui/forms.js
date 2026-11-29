@@ -191,7 +191,7 @@ export function RowActions({ title, items }) {
             key=${i}
             label=${it.label}
             icon=${it.icon}
-            variant=${it.danger ? 'ghost danger' : 'ghost'}
+            variant=${it.danger ? 'danger' : 'ghost'}
             onClick=${it.onSelect}
             title=${it.title || undefined}
             attrs=${title ? { 'aria-label': `${it.label} ${title}` } : {}}

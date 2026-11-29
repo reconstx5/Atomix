@@ -1,5 +1,5 @@
 // Drift ratchet (Atomix v0.31 polish): devtools/drift-lint.mjs counts font-size, spacing, radius, raw-colour and :hover
-// drift (S00-01..05) and the Settings-copy heuristics (S04-02, -05, -06). Today's counts per rule and file are in
+// drift (S00-01..05), confirmDialog calls without a label (S00-10), spinners without a label (S00-11) and the Settings-copy heuristics (S04-02, -05, -06). Today's counts per rule and file are in
 // test/fixtures/drift-baseline.json; a count may fall but never rise, and a file with no entry may not gain a hit.
 // A task that fixes some drift lowers the baseline in the same commit: UPDATE_DRIFT_BASELINE=1 node --test test/drift.test.js
 // (only ever lowers entries; it writes the whole file when there is none yet).
@@ -58,6 +58,42 @@ test('JS hits: S04-02, S04-05, S04-06 on small samples', () => {
   assert.deepEqual(js("toast('Saved');\ntoast('Settings saved');"), ['S04-05:1']);
   assert.deepEqual(js('const a = html`<${Panel} title="Playback & transcoding">`;'), ['S04-06:1']);
   assert.deepEqual(js("const a = html`<p>Fish &amp; chips</p>`;\nif (a && b) {}"), []);
+});
+
+test('S00-10: a confirmDialog( call without a confirm: label', () => {
+  assert.deepEqual(js("await confirmDialog('Delete this?', 'Gone.');"), ['S00-10:1']);
+  assert.deepEqual(js("await confirmDialog('Delete this?', 'Gone.', { danger: true });"), ['S00-10:1']);
+  assert.deepEqual(js("await confirmDialog('Delete this?', 'Gone.', { confirm: 'Delete playlist', danger: true });"), []);
+  assert.deepEqual(js("await confirmDialog(title, text, { confirm, danger: true });"), []); // shorthand
+  assert.deepEqual(js("await confirmDialog(title, text, { danger: true, confirm });"), []);
+  const lines = (...l) => l.join('\n');
+  assert.deepEqual(js(lines('await confirmDialog(', '  `Delete ${p.name} (and its "things")?`,', '  fn(a, b),', "  { confirm: 'Delete profile', danger: true },", ');')), []); // multi-line, nested parens, parens in strings
+  assert.deepEqual(js(lines('x();', 'await confirmDialog(', "  'Remove (it)?',", "  { note: 'confirm: yes' },", ');')), ['S00-10:2']); // 'confirm:' inside a string is not an option
+  assert.deepEqual(js(lines('export async function confirmDialog(title, text, { confirm, danger = false } = {}) {}', "import { confirmDialog } from './c.js';")), []); // the definition and imports
+  assert.deepEqual(js(lines("// confirmDialog('x', 'y')", "/* confirmDialog('x') */")), []);
+});
+
+test('S00-11: a spinner( call or <${Spinner}> without a label', () => {
+  const lines = (...l) => l.join('\n');
+  assert.deepEqual(js('a.append(spinner());'), ['S00-11:1']);
+  assert.deepEqual(js('a.append(spinner({ inline: true }));'), ['S00-11:1']); // only the options
+  assert.deepEqual(js("a.append(spinner('Loading episodes'));"), []);
+  assert.deepEqual(js("a.append(spinner('Searching', { inline: true, size: 14 }));"), []);
+  assert.deepEqual(js('a.append(spinner(label));'), []);
+  assert.deepEqual(js(lines('a.append(spinner(', "  'Looking up matches…',", "  { note: 'A few seconds.' },", '));')), []);
+  assert.deepEqual(js('html`<${Spinner} />`'), ['S00-11:1']);
+  assert.deepEqual(js('html`<${Spinner} inline=${true} />`'), ['S00-11:1']);
+  assert.deepEqual(js('html`<${Spinner} label="Loading stats" />`'), []);
+  assert.deepEqual(js('html`<${Spinner} label=${name} inline />`'), []);
+  assert.deepEqual(js(lines('export function spinner(label, { inline = false } = {}) {}', "import { spinner } from './c.js';")), []); // the definition and imports
+  assert.deepEqual(js('const m = html`<span class="spinner btn-spinner" aria-hidden="true" />`; // the busy ring inside a Button'), []);
+  assert.deepEqual(js(lines('// spinner() is not a call here', 'x.spinner();')), []);
+});
+
+test('S00-05 reads theme.css files too, and only that rule there', () => {
+  assert.deepEqual(css('.a:hover { color: red; font-size: 9px; padding: 3px 5px; }', 'themes/x/theme.css'), ['S00-05:1:.a:hover']);
+  assert.deepEqual(css('@media (hover: hover) and (pointer: fine) { .a:hover { color: red; } }', 'themes/x/theme.css'), []);
+  assert.ok(Object.keys(collect(ROOT)).some((f) => /^themes\/[^/]+\/theme\.css$/.test(f)), 'collect() reads the themes');
 });
 
 test('no new design drift (baseline test/fixtures/drift-baseline.json)', () => {

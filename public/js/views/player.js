@@ -59,7 +59,8 @@ export async function render(el, params, query) {
   // x-webkit-airplay: Safari offers its AirPlay picker; the Apple TV then fetches the video itself (with a cast link).
   const video = h('video', { playsinline: true, preload: 'auto', 'aria-label': 'Video', 'x-webkit-airplay': 'allow' });
   const subLayer = h('div', { class: 'subtitle-layer', 'aria-live': 'off' });
-  const spinnerEl = h('div', { class: 'player-spinner', hidden: true }, h('div', { class: 'spinner' }));
+  // C8: a status that is only there (display: none via hidden) while the video waits, so it speaks when it appears.
+  const spinnerEl = h('div', { class: 'player-spinner', role: 'status', hidden: true }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { class: 'visually-hidden' }, 'Loading video'));
   const bigPlay = h('button', { class: 'player-bigplay', type: 'button', 'aria-label': 'Play', hidden: true }, icon('play', { size: 44 }));
   const titleEl = h('div', { class: 'player-title' });
   const notice = h('div', { class: 'player-notice', role: 'status', hidden: true });

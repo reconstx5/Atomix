@@ -127,6 +127,7 @@ export async function render(el, params, query = {}, first = null) {
       button('Play unplayed in order', {
         icon: 'play',
         variant: 'primary',
+        size: 'lg',
         attrs: q.length ? {} : { disabled: true, title: 'Nothing unplayed on the server' },
         onClick: () => playEpisode(q[0], { list: q, show }),
       }),

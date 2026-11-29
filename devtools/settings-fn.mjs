@@ -196,7 +196,7 @@ async function settle(page, quiet = 300, max = 8000) {
     await sleep(50);
     if (page.__inflight.size) last = Date.now();
   }
-  await page.waitForFunction(() => !/Loading…|Looking for devices…/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(() => !/Loading stats|Looking for devices…/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
   await sleep(100);
 }
 /** Mark what main shows now, so pageChanged() can tell when the router has put up the next page. */
@@ -555,7 +555,7 @@ for (const theme of desktop('household')) {
     await rowAct(page, 'Kids', 'Delete');
     const ask = dialog(page, 'Delete Kids?');
     ok('Delete asks "Delete Kids?" first, and nothing is sent yet', (await ask.waitFor({ timeout: 4000 }).then(() => true, () => false)) && !sentOf(page, 'DELETE', /profiles/).length);
-    await press(ask.getByRole('button', { name: 'Delete', exact: true }));
+    await press(ask.getByRole('button', { name: 'Delete profile', exact: true }));
     await sleep(500);
     ok('Delete sends DELETE /api/profiles/9101', sentOf(page, 'DELETE', /^\/api\/profiles\/9101$/).length === 1, JSON.stringify(page.__sent.slice(-2)));
     await until(page, () => ![...document.querySelectorAll('main button')].some((b) => /(^| )Kids$/.test(b.getAttribute('aria-label') || '')), null, 4000);
@@ -625,20 +625,20 @@ for (const theme of desktop('libraries')) {
     await films.getByRole('button', { name: 'Delete', exact: true }).click();
     const ask = dialog(page, 'Delete Films?');
     ok('Delete asks "Delete Films?" first, and nothing is sent yet', (await ask.waitFor({ timeout: 4000 }).then(() => true, () => false)) && !sentOf(page, 'DELETE', /libraries/).length);
-    await ask.getByRole('button', { name: 'Delete', exact: true }).click();
+    await ask.getByRole('button', { name: 'Delete library', exact: true }).click();
     ok('Delete sends DELETE /api/libraries/1', await until(page, () => !document.querySelector('dialog[open]'), null, 3000) && (await sleep(300), sentOf(page, 'DELETE', /^\/api\/libraries\/1$/).length === 1));
     await settle(page);
     // The made-up answers still list what was deleted; the focus goes where it would go had it gone (the next one).
     ok('(new) after Delete, focus on the next library\'s first action (TV: Scan now)', await isFocused(panel(page, 'TV').getByRole('button', { name: 'Scan now', exact: true })), await focusText(page));
     await panel(page, 'Connected servers').locator('.server-row').first().getByRole('button', { name: 'Remove', exact: true }).click();
-    await dialog(page, 'Remove Lake house?').getByRole('button', { name: 'Remove', exact: true }).click();
+    await dialog(page, 'Remove Lake house?').getByRole('button', { name: 'Remove server', exact: true }).click();
     await until(page, () => !document.querySelector('dialog[open]'), null, 3000);
     await settle(page);
     ok('Remove a server sends DELETE /api/servers/9401', sentOf(page, 'DELETE', /^\/api\/servers\/9401$/).length === 1);
     ok('(new) after removing a server, focus on the next server\'s first action (Studio: Sign in again)', await isFocused(panel(page, 'Connected servers').getByRole('button', { name: 'Sign in again', exact: true })), await focusText(page));
     const rowOf = (name) => page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
     await rowOf('Rainy Sunday films').getByRole('button', { name: 'Delete', exact: true }).click();
-    await dialog(page, 'Delete this collection?').getByRole('button', { name: 'Delete', exact: true }).click();
+    await dialog(page, 'Delete this collection?').getByRole('button', { name: 'Delete collection', exact: true }).click();
     await until(page, () => !document.querySelector('dialog[open]'), null, 3000);
     await settle(page);
     ok('Delete a collection sends DELETE /api/collections/9501', sentOf(page, 'DELETE', /^\/api\/collections\/9501$/).length === 1);
@@ -697,7 +697,7 @@ for (const theme of desktop('users')) {
     await rowAct(page, 'sam', 'Delete');
     const ask = dialog(page, 'Delete sam?');
     ok('Delete asks "Delete sam?" first, and nothing is sent yet', (await ask.waitFor({ timeout: 4000 }).then(() => true, () => false)) && !sentOf(page, 'DELETE', /users/).length);
-    await ask.getByRole('button', { name: 'Delete', exact: true }).click();
+    await ask.getByRole('button', { name: 'Delete user', exact: true }).click();
     await until(page, () => !document.querySelector('dialog[open]'), null, 3000);
     await sleep(300);
     ok('Delete sends DELETE /api/users/9201', sentOf(page, 'DELETE', /^\/api\/users\/9201$/).length === 1);
@@ -854,7 +854,7 @@ for (const theme of desktop('server')) {
     await page.locator("xpath=//main//button[normalize-space(.)='Remove'][contains(.., 'Bedroom TV')]").click();
     const ask = dialog(page, 'Remove Bedroom TV?');
     ok('Remove (a device added by address) asks first', await ask.waitFor({ timeout: 4000 }).then(() => true, () => false));
-    await ask.getByRole('button', { name: 'Remove', exact: true }).click();
+    await ask.getByRole('button', { name: 'Remove from cast devices', exact: true }).click();
     ok('Remove sends DELETE /api/cast/devices/manual%3A10.0.0.41 and toasts "Removed"', (await toastSince(page, n, 'Removed')) && sentOf(page, 'DELETE', /^\/api\/cast\/devices\/manual(%3A|:)10\.0\.0\.41$/).length === 1, JSON.stringify(page.__sent.map((x) => x.path)));
     await settle(page);
     const n2 = await toastCount(page);
@@ -942,7 +942,7 @@ for (const theme of desktop('server')) {
     const removeApp = dialog(page, 'Remove Router?');
     ok('Remove (a web app) asks first', await removeApp.waitFor({ timeout: 4000 }).then(() => true, () => false));
     const w1 = s.requests.length;
-    await removeApp.getByRole('button', { name: 'Remove', exact: true }).click();
+    await removeApp.getByRole('button', { name: 'Remove from Home', exact: true }).click();
     await settle(page);
     ok('… then sends DELETE /api/admin/web-apps/9601 and reads the list again',
       sentOf(page, 'DELETE', /^\/api\/admin\/web-apps\/9601$/).length === 1 && s.requests.slice(w1).some((r) => r.method === 'GET' && r.path === '/api/admin/web-apps'));

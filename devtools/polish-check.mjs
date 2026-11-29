@@ -148,14 +148,14 @@ for (const [delay, want] of [[600, false], [2500, true]]) {
   if (want) check(`a page taking ${delay} ms: a skeleton after about 1 s`, seen.skeleton != null && seen.skeleton >= 900 && seen.skeleton <= 1500, JSON.stringify(seen));
   else check(`a page taking ${delay} ms: no skeleton`, seen.skeleton == null, JSON.stringify(seen));
   if (want) {
-    // Final review M8: screen readers hear "Loading" while it waits.
+    // Final review M8: screen readers hear "Loading page" while it waits.
     await s.page.evaluate(() => (location.hash = '#/'));
     await s.page.waitForTimeout(1500);
     await fakeItem(s.page, { apiDelay: 3000, id: 3, logoDelay: 0 });
     await s.page.evaluate(() => (location.hash = '#/item/3'));
     await s.page.waitForTimeout(1300);
     const said = await s.page.evaluate(() => document.querySelector('#main .page-loading')?.textContent.trim());
-    check('the loading place says Loading to screen readers', said === 'Loading', String(said));
+    check('the loading place says Loading page to screen readers', said === 'Loading page', String(said));
   }
   check(`a page taking ${delay} ms: never the spinner`, !seen.spinner);
   await s.page.unrouteAll({ behavior: 'ignoreErrors' });

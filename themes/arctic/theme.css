@@ -124,7 +124,7 @@ html.scrolled body[data-layout="top"] .app-header { background-color: rgba(23, 2
 .brand { font-weight: 700; font-size: 1.25rem; letter-spacing: 0.01em; --logo-a: var(--tint); --logo-b: color-mix(in srgb, var(--tint) 55%, #ffffff); }
 body[data-layout="top"] .nav-links .nav-link .icon { display: none; }
 .nav-link { position: relative; border-radius: 999px; padding: 8px 16px; font-size: 1.1rem; font-weight: 600; color: var(--text-dim); }
-.nav-link:hover { background: rgba(238, 241, 244, 0.1); color: var(--text); }
+@media (hover: hover) and (pointer: fine) { .nav-link:hover { background: rgba(238, 241, 244, 0.1); color: var(--text); } }
 .nav-link:focus-visible { background: var(--focus); color: var(--focus-text); box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
 .nav-link[aria-current="page"] { background: transparent; color: var(--text); }
 .nav-link[aria-current="page"]::after {
@@ -138,20 +138,22 @@ body[data-layout="top"] .nav-links .nav-link .icon { display: none; }
 
 /* ---------- Buttons: pills; the main one carries the title's colour ---------- */
 .btn { border-radius: var(--button-radius); font-weight: 600; font-size: 1rem; --btn-bg: rgba(238, 241, 244, 0.12); transition: background-color 0.2s, color 0.2s, transform 0.15s var(--ease); }
-.btn:hover { background: rgba(238, 241, 244, 0.2); }
+@media (hover: hover) and (pointer: fine) { .btn:hover { background: rgba(238, 241, 244, 0.2); } }
 .btn-primary { --btn-bg: var(--tint); --btn-fg: var(--accent-text); }
-.btn-primary:hover { background: color-mix(in srgb, var(--tint) 82%, white); }
+@media (hover: hover) and (pointer: fine) { .btn-primary:hover { background: color-mix(in srgb, var(--tint) 82%, white); } }
 .btn-ghost { --btn-bg: transparent; border-color: rgba(238, 241, 244, 0.2); }
+.btn-danger { --btn-bg: transparent; }
+.btn-danger-solid { --btn-bg: var(--danger); }
+@media (hover: hover) and (pointer: fine) { .btn-danger-solid:hover { background: #ff8590; } } /* --danger, 18% toward white, as the main button */
 .btn:focus-visible, html.kbd .btn:focus-visible {
   background: var(--focus); color: var(--focus-text); border-color: var(--focus);
   box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); transform: scale(1.05);
 }
-.btn-danger:focus-visible { background: var(--danger); color: #fff; }
 
 /* ---------- Text details ---------- */
 .eyebrow { text-transform: none; letter-spacing: 0; font-size: 1.05rem; font-weight: 500; color: var(--text-dim); margin-bottom: 0.3em; }
 .eyebrow a { color: var(--text); text-decoration: none; }
-.eyebrow a:hover { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { .eyebrow a:hover { text-decoration: underline; } }
 .meta-line { gap: 6px 20px; font-weight: 500; font-size: 1.05rem; color: var(--text); }
 .meta-line .rating { color: var(--signal); }
 .chip, .meta-line .chip {
@@ -165,7 +167,8 @@ body[data-layout="top"] .nav-links .nav-link .icon { display: none; }
 /* ---------- Rows ("widgets") and cards ---------- */
 .row-title { font-size: 1.2rem; font-weight: 500; color: var(--text-dim); transition: color 0.2s; }
 .row-title-link { color: inherit; }
-.row-title-link:hover, .row-title-link:focus-visible { color: var(--text); }
+.row-title-link:focus-visible { color: var(--text); }
+@media (hover: hover) and (pointer: fine) { .row-title-link:hover { color: var(--text); } }
 /* The row you're in lights up, so you always know where you are with a remote. */
 .row:focus-within .row-title { color: var(--text); }
 .row .row-title { position: relative; }
@@ -222,7 +225,8 @@ html.kbd .card:focus-visible .card-art { transform: scale(1.07); }
 .settings-tab:focus-visible { background: var(--focus); color: var(--focus-text); box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
 .season-tab { border-radius: var(--button-radius); border-color: rgba(238, 241, 244, 0.2); }
 .season-tab:focus-visible { background: var(--focus); color: var(--focus-text); box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
-.episode:hover, .episode:focus-within { background: rgba(238, 241, 244, 0.06); }
+.episode:focus-within { background: rgba(238, 241, 244, 0.06); }
+@media (hover: hover) and (pointer: fine) { .episode:hover { background: rgba(238, 241, 244, 0.06); } }
 .search-box { background: var(--surface-1); border-color: rgba(238, 241, 244, 0.14); }
 .search-box:focus-within { box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
 .search-section h2, .detail-section > h2 { font-size: 1.2rem; font-weight: 600; color: var(--text-dim); }
@@ -237,11 +241,12 @@ input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color
 .picker-page, .auth-page { background: radial-gradient(70% 60% at 50% 110%, color-mix(in srgb, var(--tint) 22%, transparent), transparent 70%), var(--bg); }
 .picker-page h1 { font-size: clamp(3.4rem, 2.4rem + 3vw, 5.6rem); }
 .picker-profile .avatar { border-radius: 50%; }
-.picker-profile:hover .avatar { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--focus), 0 0 40px 6px var(--halo); }
+@media (hover: hover) and (pointer: fine) { .picker-profile:hover .avatar { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--focus), 0 0 40px 6px var(--halo); } }
 .picker-profile:focus-visible .avatar { box-shadow: var(--focus-halo-ring), 0 0 40px 6px var(--halo); }
 
 /* ---------- Music ---------- */
-.track-row:hover, .track-row:focus-within { background: rgba(238, 241, 244, 0.06); }
+.track-row:focus-within { background: rgba(238, 241, 244, 0.06); }
+@media (hover: hover) and (pointer: fine) { .track-row:hover { background: rgba(238, 241, 244, 0.06); } }
 .track-row.is-current .track-title { color: var(--tint); }
 .track-eq i { background: var(--tint); }
 .mini { background: rgba(20, 22, 25, 0.9); border-top: 1px solid rgba(238, 241, 244, 0.07); }
@@ -250,7 +255,8 @@ input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color
 .mbtn:focus-visible { background: var(--focus); color: var(--focus-text); box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
 .mbtn-play { background: var(--focus); color: var(--focus-text); }
 .mbtn[aria-pressed="true"] { color: var(--tint); }
-.queue-row:hover, .queue-row:focus-within { background: rgba(238, 241, 244, 0.07); }
+.queue-row:focus-within { background: rgba(238, 241, 244, 0.07); }
+@media (hover: hover) and (pointer: fine) { .queue-row:hover { background: rgba(238, 241, 244, 0.07); } }
 .queue-row.is-current strong { color: var(--tint); }
 
 /* ---------- Player on-screen display ---------- */

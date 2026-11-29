@@ -3,7 +3,7 @@
 // (checked in devtools/v026-ui.mjs `blocks`), so a converted screen looks exactly as before.
 import { html, h, useRef, useLayoutEffect } from '../ui.js';
 import { PATHS } from '../dom.js';
-import { openSheet, LOADER } from '../components.js';
+import { openSheet, LOADER, buttonClass, blockPress } from '../components.js';
 
 // h() leaves out null/false and writes true as an empty attribute; Preact would write "true" for data-/aria- ones.
 const attr = (v) => (v === true ? '' : v === false || v == null ? null : v);
@@ -27,11 +27,20 @@ export function Icon({ name, size = 20, label }) {
   />`;
 }
 
-/** button(label, { icon, variant, onClick, href, autofocus, title, type, attrs }) as a component. */
-export function Button({ label, icon, variant = 'secondary', onClick, href, autofocus, title, type = 'button', attrs = {} }) {
-  const cls = `btn btn-${variant}${label ? '' : ' btn-icon'}`;
+/**
+ * button(label, { icon, variant, size, busy, onClick, href, autofocus, title, type, attrs }) as a component.
+ * `size`: 'sm' | 'md' | 'lg'. `busy`: the label stays, a ring stands in for the icon and presses do nothing.
+ */
+export function Button({ label, icon, variant = 'secondary', size = 'md', busy = false, onClick, href, autofocus, title, type = 'button', attrs = {} }) {
+  const cls = buttonClass(label, variant, size);
   const extra = Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, /^(data|aria)-/.test(k) ? attr(v) : v]));
-  const content = [icon ? html`<${Icon} name=${icon} />` : null, label ? html`<span>${label}</span>` : null];
+  if (busy) {
+    extra.onClick = blockPress; // after the attrs, so none of them lets a press through
+    extra['aria-busy'] = 'true';
+    extra['aria-disabled'] = 'true';
+  }
+  const mark = busy ? html`<span class=${`spinner btn-spinner${icon ? '' : ' is-over'}`} aria-hidden="true" />` : icon ? html`<${Icon} name=${icon} />` : null;
+  const content = [mark, label ? html`<span>${label}</span>` : null];
   if (href) return html`<a class=${cls} href=${href} data-autofocus=${attr(autofocus || null)} title=${title} aria-label=${label ? null : title} ...${extra}>${content}</a>`;
   return html`<button class=${cls} type=${type} onClick=${onClick} data-autofocus=${attr(autofocus || null)} title=${title} aria-label=${label ? null : title} ...${extra}>${content}</button>`;
 }
@@ -58,10 +67,12 @@ export function MoreButton({ title, items }) {
   />`;
 }
 
-/** spinner(label, { inline, size }). */
-export function Spinner({ label = 'Loading', inline = false, size = 18 }) {
+/** spinner(label, { inline, size, note }). The label names what it waits for (C8); a missing one is an error and reads "Loading". */
+export function Spinner({ label, inline = false, size = 18, note = '' }) {
+  if (!label) { console.error('Spinner needs a label that names what it waits for'); label = 'Loading'; }
   if (inline) return html`<span class="spinner" role="status" aria-label=${label} style=${{ '--spinner-size': `${size}px` }} />`;
-  return html`<div class="spinner-wrap" role="status"><span class="loader" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: LOADER }} /><span class="visually-hidden">${label}</span></div>`;
+  const text = note ? [html`<span>${label}</span>`, html`<span class="muted">${note}</span>`] : html`<span class="visually-hidden">${label}</span>`;
+  return html`<div class="spinner-wrap" role="status"><span class="loader" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: LOADER }} />${text}</div>`;
 }
 
 /** An element whose children come from DOM-building code that isn't a component yet (an engine's track list, an

@@ -77,7 +77,7 @@ export async function render(el, params, query) {
       button('Load more', {
         icon: 'chevronDown',
         onClick: async () => {
-          clear(more).append(spinner());
+          clear(more).append(spinner('Loading more'));
           const page = await api.get(`/api/sources/${params.plugin}/${params.source}/browse${qs({ path: next, q })}`);
           addItems(page.items);
           next = page.next;

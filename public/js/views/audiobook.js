@@ -25,10 +25,10 @@ export async function render(el, params, query = {}, first = null) {
   const actions = [];
   if (at) {
     const label = `Resume ${here ? `chapter ${here.index + 1}` : `from ${formatClock(at)}`}, ${leftText(Math.max(0, total - at))}`;
-    actions.push(button(label, { icon: 'play', variant: 'primary', autofocus: true, onClick: () => playBook(book, { data }) }));
+    actions.push(button(label, { icon: 'play', variant: 'primary', size: 'lg', autofocus: true, onClick: () => playBook(book, { data }) }));
     actions.push(button('From the start', { icon: 'replay', variant: 'ghost', onClick: () => playBook(book, { data, from: 0 }) }));
   } else {
-    actions.push(button('Play', { icon: 'play', variant: 'primary', autofocus: true, onClick: () => playBook(book, { data, from: 0 }) }));
+    actions.push(button('Play', { icon: 'play', variant: 'primary', size: 'lg', autofocus: true, onClick: () => playBook(book, { data, from: 0 }) }));
   }
   actions.push(
     button(finished ? 'Finished' : 'Mark finished', {

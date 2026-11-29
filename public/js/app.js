@@ -590,8 +590,8 @@ async function render() {
   // the player and the profile picker keep the spinner.
   const started = performance.now();
   const loading = () => {
-    if (route.fullscreen || route.picker) return spinner();
-    const holder = h('div', { class: 'page-loading', role: 'status' }, h('span', { class: 'visually-hidden' }, 'Loading'));
+    if (route.fullscreen || route.picker) return spinner('Loading page');
+    const holder = h('div', { class: 'page-loading', role: 'status' }, h('span', { class: 'visually-hidden' }, 'Loading page'));
     const kind = path === '/' ? 'home' : /^\/library\//.test(path) ? 'library' : /^\/item\//.test(path) ? 'title' : 'page';
     setTimeout(() => token === renderToken && holder.isConnected && holder.append(skeleton(kind)), Math.max(0, 1000 - (performance.now() - started)));
     return holder;

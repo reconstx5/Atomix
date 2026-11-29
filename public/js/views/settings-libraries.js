@@ -55,10 +55,10 @@ export function Tab({ data: { libs, servers, cols }, reload }) {
     reload,
     refreshed,
     removeServer: (s) =>
-      remove('server', servers, s, [`Remove ${s.name}?`, 'Its libraries leave Atomix, with everyone’s watch history for them. Nothing changes on that server.', 'Remove'], `/api/servers/${s.id}`, refreshed),
+      remove('server', servers, s, [`Remove ${s.name}?`, 'Its libraries leave Atomix, with everyone’s watch history for them. Nothing changes on that server.', 'Remove server'], `/api/servers/${s.id}`, refreshed),
     removeLibrary: (lib) =>
-      remove('library', libs, lib, [`Delete ${lib.name}?`, 'This removes it from Atomix (and everyone’s watch history for it). Your files are not touched.', 'Delete'], `/api/libraries/${lib.id}`, refreshed),
-    removeCollection: (c) => remove('collection', cols, c, ['Delete this collection?', `“${c.name}” goes; the films stay.`, 'Delete'], `/api/collections/${c.id}`, reload),
+      remove('library', libs, lib, [`Delete ${lib.name}?`, 'This removes it from Atomix (and everyone’s watch history for it). Your files are not touched.', 'Delete library'], `/api/libraries/${lib.id}`, refreshed),
+    removeCollection: (c) => remove('collection', cols, c, ['Delete this collection?', `“${c.name}” goes; the films stay.`, 'Delete collection'], `/api/collections/${c.id}`, reload),
   };
   const gone = new Set(servers.flatMap((s) => s.libraries.filter((l) => l.gone).map((l) => l.id)));
   return [
@@ -100,7 +100,7 @@ function ServersPanel({ servers, listRef, actions: { ok, refreshed, removeServer
                   ? html`<${Button} label="Sign in again" icon="lock" variant="primary" onClick=${() => ok(() => reconnectDialog(s))} />`
                   : html`<${Button} label="Sync now" icon="refresh" onClick=${async () => (await api.post(`/api/servers/${s.id}/sync`, {}), toast(`Syncing ${s.name}…`))} />`}
                 <${Button} label="Libraries…" icon="grid" variant="ghost" onClick=${() => ok(() => chooseLibrariesDialog(s), refreshed)} />
-                <${Button} label="Remove" icon="trash" variant="ghost danger" onClick=${() => removeServer(s)} />
+                <${Button} label="Remove" icon="trash" variant="danger" onClick=${() => removeServer(s)} />
               </div>
             </div>`;
           })}
@@ -169,7 +169,7 @@ function LibraryPanel({ lib, gone, panels, actions: { ok, refreshed, removeLibra
       />
       <${Button} label="Edit" icon="edit" variant="ghost" onClick=${() => ok(() => libraryDialog(lib), refreshed)} />
       ${remote ? null : html`<${MoreButton} title=${lib.name} items=${[{ label: 'Remove missing titles', icon: 'trash', onSelect: removeMissing }]} />`}
-      ${remote ? null : html`<${Button} label="Delete" icon="trash" variant="ghost danger" onClick=${() => removeLibrary(lib)} />`}
+      ${remote ? null : html`<${Button} label="Delete" icon="trash" variant="danger" onClick=${() => removeLibrary(lib)} />`}
     </div>
     ${ask
       ? html`<div class="library-confirm" role="group" aria-label="Remove missing titles">
