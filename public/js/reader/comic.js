@@ -7,6 +7,7 @@ import { h, icon, clear } from '../dom.js';
 import { toast } from '../components.js';
 import { state, updatePrefs } from '../app.js';
 import { thisDevice, moveWithin, ownButton } from './epub.js';
+import { failedToast } from '../toast-text.js';
 
 const REPORT_MS = 30_000;
 const AHEAD = 3;
@@ -270,7 +271,7 @@ export function openComicReader(el, { data, leave, pageUrl = null, report = null
     el.dataset.fit = fit;
     fitBtn.textContent = FIT_WORDS[fit];
     setZoom(1);
-    updatePrefs({ comicFit: fit }).catch((err) => toast(err.message, { type: 'error' }));
+    updatePrefs({ comicFit: fit }).catch((err) => toast(failedToast("Couldn't save the page fit", err), { type: 'error' }));
   }
 
   // ---- the end, and the place ----

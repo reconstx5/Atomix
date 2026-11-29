@@ -11,6 +11,7 @@ import { openRating } from '../rating.js';
 import { downloadSheetItem } from '../offline/ui.js';
 import { music } from '../music.js';
 import { discRows, trackNumber, subLine, queueFocusAfter } from '../nowplaying-rules.js';
+import { wordShort } from '../word-rules.js';
 
 const same = (a, b) => Object.is(a, b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Object.is(v, b[i])));
 
@@ -103,7 +104,7 @@ export function QueueList({ list }) {
           <span class="queue-tools">
             <button type="button" class="mbtn" aria-label=${`Move “${t.title}” up`} title="Move up" disabled=${i <= q.index + 1} data-qkey=${`${i}:up`} onClick=${act(i, 'up', () => music.move(i, i - 1))}><${Icon} name="up" size=${18} /></button>
             <button type="button" class="mbtn" aria-label=${`Move “${t.title}” down`} title="Move down" disabled=${i === q.length - 1} data-qkey=${`${i}:down`} onClick=${act(i, 'down', () => music.move(i, i + 1))}><${Icon} name="chevronDown" size=${18} /></button>
-            <button type="button" class="mbtn" aria-label=${`Remove “${t.title}”`} title="Remove" data-qkey=${`${i}:remove`} onClick=${act(i, 'remove', () => music.remove(i))}><${Icon} name="close" size=${18} /></button>
+            <button type="button" class="mbtn" aria-label=${`Remove “${t.title}”`} title=${wordShort('removeFromQueue')} data-qkey=${`${i}:remove`} onClick=${act(i, 'remove', () => music.remove(i))}><${Icon} name="close" size=${18} /></button>
           </span>
         </li>`);
   return body;

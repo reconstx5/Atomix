@@ -4,6 +4,7 @@ import { h } from '../dom.js';
 import { button, emptyState } from '../components.js';
 import { navigate, setTitle } from '../app.js';
 import { joinRoom } from '../together.js';
+import { couldntText } from '../toast-text.js';
 
 export async function render(el, params) {
   setTitle('Watch together');
@@ -11,6 +12,6 @@ export async function render(el, params) {
     const r = await joinRoom(params.code);
     navigate(`#/play/${r.itemId}?together=${r.code}&member=${encodeURIComponent(r.member)}`, { replace: true });
   } catch (err) {
-    el.append(h('div', { class: 'together-refused' }, emptyState({ title: "Can't join this room", text: err.message, icon: 'users', action: button('Go home', { href: '#/', variant: 'primary' }), level: 1 })));
+    el.append(h('div', { class: 'together-refused' }, emptyState({ title: "Couldn't join this room", text: couldntText(err), icon: 'users', action: button('Go home', { href: '#/', variant: 'primary' }), level: 1 })));
   }
 }

@@ -13,6 +13,7 @@ import { h, clear, debounce } from '../dom.js';
 import { toast, openDialog, field, spinner, TOASTS, cardItems } from '../components.js';
 import { music } from '../music.js';
 import { TrackList } from '../ui/music.js';
+import { failedToast } from '../toast-text.js';
 
 /**
  * The filters and the items they show. `set(patch)` changes filters, puts them in the address (so Back returns to
@@ -43,7 +44,7 @@ export function useLibrary(id, isMusic, first, start, { requestView = (o) => o.v
       // v0.28: a failed answer takes the spinner down and says so; the titles shown before come back.
       if (left.current || my !== seq.current) return undefined;
       setBusy(false);
-      toast(err.message ? `Couldn't load these titles: ${err.message}. Try again.` : "Couldn't load these titles. Try again.", { type: 'error' });
+      toast(failedToast("Couldn't load these titles", err), { type: 'error' });
       return undefined;
     }
     if (left.current || my !== seq.current) return; // a newer choice (or another page) has taken over
@@ -146,7 +147,7 @@ export function Tools({ lib, admin, hasSongs, collections, onCollections, onSubs
           const data = await api.get(`/api/libraries/${id}/items${qs({ view: 'tracks', sort: 'random', limit: SONG_LIMIT })}`);
           if (data.items.length) music.playTracks(data.items, 0);
         } catch (err) {
-          toast(err.message, { type: 'error' });
+          toast(failedToast("Couldn't start the shuffle", err), { type: 'error' });
         }
       }}
     />`);
@@ -204,7 +205,7 @@ export function subscribeDialog(lib, done) {
     try {
       list = await api.get(`/api/podcasts/directory${qs({ q })}`);
     } catch (err) {
-      clear(found).append(h('li', { class: 'form-error' }, err.message));
+      clear(found).append(h('li', { class: 'form-error' }, failedToast("Couldn't search podcasts", err)));
       return;
     }
     if (search.value.trim() !== q) return;
@@ -226,7 +227,7 @@ export function subscribeDialog(lib, done) {
                     await subscribe({ directoryId: p.id }, p.name);
                   } catch (err) {
                     e.currentTarget.disabled = false;
-                    toast(err.message, { type: 'error' });
+                    toast(failedToast(`Couldn't subscribe to ${p.name}`, err), { type: 'error' });
                   }
                 },
               }, 'Subscribe'),

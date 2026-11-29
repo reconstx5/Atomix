@@ -3,6 +3,7 @@ import { sizedAttrs } from './sized.js';
 import { h, icon } from './dom.js';
 import { api } from './api.js';
 import { button, openSheet, openDialog, toast, field } from './components.js';
+import { failedToast } from './toast-text.js';
 
 /** A round plus that becomes a tick: the profile's Watchlist. */
 export function watchlistButton(item, initialIn) {
@@ -23,7 +24,7 @@ export function watchlistButton(item, initialIn) {
       el.replaceChildren(icon(on ? 'check' : 'plus', { size: 20 }));
       toast(on ? 'Added to your watchlist' : 'Removed from your watchlist');
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast(on ? "Couldn't remove it from your watchlist" : "Couldn't add it to your watchlist", err), { type: 'error' });
     } finally {
       busy = false;
       el.removeAttribute('aria-busy');
@@ -45,6 +46,7 @@ function newList(kind, onPick) {
   const name = h('input', { type: 'text', name: 'name', maxlength: '80', required: true, autocomplete: 'off', 'data-autofocus': true });
   openDialog({
     title: kind === 'reading' ? 'New reading list' : 'New playlist',
+    failed: kind === 'reading' ? "Couldn't create the reading list" : "Couldn't create the playlist",
     body: field('Name', name),
     actions: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create', value: 'ok', variant: 'primary' }],
     onSubmit: async () => {
@@ -69,7 +71,7 @@ export function addToPlaylistItems(what, { kind = 'video', label = 'Add to playl
           else await api.post(`/api/lists/${list.id}/items`, what);
           toast(`Added to ${list.name}`);
         } catch (err) {
-          toast(err.message, { type: 'error' });
+          toast(failedToast(`Couldn't add it to ${list.name}`, err), { type: 'error' });
         }
       }),
   };

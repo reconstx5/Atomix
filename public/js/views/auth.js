@@ -4,6 +4,7 @@ import { h, logoMark } from '../dom.js';
 import { field, button } from '../components.js';
 import { renderQuickConnect } from './quickconnect.js';
 import { state, onSignedIn, setTitle } from '../app.js';
+import { failedToast } from '../toast-text.js';
 
 function errorBox() {
   return h('p', { class: 'form-error', role: 'alert', hidden: true });
@@ -55,7 +56,7 @@ export async function render(el, { setup }) {
         location.hash = '#/settings/libraries';
         await onSignedIn(user);
       } catch (err) {
-        showError(error, err.message);
+        showError(error, failedToast("Couldn't create your account", err));
         submit.disabled = false;
       }
     });
@@ -88,7 +89,7 @@ export async function render(el, { setup }) {
       const { user } = await api.post('/api/auth/login', { username: username.value.trim(), password: password.value });
       await onSignedIn(user);
     } catch (err) {
-      showError(error, err.message);
+      showError(error, failedToast("Couldn't sign in", err));
       submit.disabled = false;
       password.select();
     }

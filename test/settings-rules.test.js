@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   TABS, visibleTabs, pickTab, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
-  loadProblem, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
+  loadProblem, loadFailedToast, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
   scanLine, asDashboard, asLibraries, asCollections, asPlugins, sourceStatus, asActivityPage, profileChoices, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
   serverValues, serverEncoders, asWebApps, castAnswer, asRows, statsAnswer, householdStatsAnswer, appPasswordsAnswer, scrobblersAnswer, RATING_COUNTRIES, HW_ACCEL, PRESETS, SOFTWARE_HEIGHTS, PICKER_IDLE, QUALITIES, DOWNLOAD_QUALITIES,
@@ -97,13 +97,20 @@ test('the cards that load themselves: an answer they can draw comes back as it i
 });
 test('load problems are sentences', () => {
   assert.equal(loadProblem(new LoadProblem(), 'your libraries'), "Atomix didn't get your libraries from the server. Try again in a moment.");
-  assert.equal(loadProblem(new TypeError('Failed to fetch'), 'the people'), "Can't reach the Atomix server. Check it's still running, then try again.");
-  assert.equal(loadProblem(Object.assign(new Error('The database is busy.'), { status: 500 }), 'the people'), 'The database is busy.');
+  assert.equal(loadProblem(new TypeError('Failed to fetch'), 'the people'), "The server didn't answer. Check that Atomix is still running, then try again.");
+  assert.equal(loadProblem(Object.assign(new Error('The database is busy.'), { status: 500 }), 'the people'), 'The database is busy. Trying again is safe.');
   assert.equal(loadProblem(new TypeError("null is not an object (evaluating 'libraries.map')"), 'your libraries'), "Atomix didn't get your libraries from the server. Try again in a moment.");
+});
+test('a read that fails after the tab is up says Couldn-load <what>. <why>', () => {
+  assert.equal(loadFailedToast(new LoadProblem(), 'the activity'), "Couldn't load the activity. Try again in a moment.");
+  assert.equal(loadFailedToast(new TypeError("x is not a function"), 'the activity'), "Couldn't load the activity. Try again in a moment.");
+  assert.equal(loadFailedToast(new Error('boom'), 'the activity'), "Couldn't load the activity. Try again in a moment.");
+  assert.equal(loadFailedToast(new TypeError('Failed to fetch'), 'the server settings'), "Couldn't load the server settings. The server didn't answer.");
+  assert.equal(loadFailedToast(Object.assign(new Error('The database is busy.'), { status: 500 }), 'the activity'), "Couldn't load the activity. The database is busy.");
 });
 test('load problems: other network wordings, and errors with no status', () => {
   for (const m of ['NetworkError when attempting to fetch resource.', 'Load failed', 'network request failed']) {
-    assert.equal(loadProblem(new TypeError(m), 'the plugins'), "Can't reach the Atomix server. Check it's still running, then try again.");
+    assert.equal(loadProblem(new TypeError(m), 'the plugins'), "The server didn't answer. Check that Atomix is still running, then try again.");
   }
   assert.equal(loadProblem(new Error('boom'), 'the plugins'), "Atomix didn't get the plugins from the server. Try again in a moment.");
   assert.equal(loadProblem(Object.assign(new Error('Not allowed.'), { status: 403 }), 'the plugins'), 'Not allowed.');

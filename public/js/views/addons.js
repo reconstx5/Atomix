@@ -2,7 +2,7 @@
 import { api, qs } from '../api.js';
 import { h, icon, clear } from '../dom.js';
 import { art, emptyState, spinner, button } from '../components.js';
-import { setTitle, navigate, canAdmin } from '../app.js';
+import { setTitle, navigate, goBack, canAdmin } from '../app.js';
 
 function sourceTile(src) {
   return h(
@@ -27,7 +27,11 @@ function entryCard(params, entry) {
   );
 }
 
+let focusSearch = false; // Clear search was pressed: the page drawn next starts in its search field
+
 export async function render(el, params, query) {
+  const toSearch = focusSearch;
+  focusSearch = false;
   if (!params.plugin) {
     setTitle('Add-ons');
     const sources = await api.get('/api/sources');
@@ -60,13 +64,28 @@ export async function render(el, params, query) {
   };
   addItems(data.items);
 
-  const searchInput = h('input', { type: 'search', placeholder: `Search ${data.source.name}`, value: q, 'aria-label': `Search ${data.source.name}` });
+  const searchInput = h('input', { type: 'search', placeholder: `Search ${data.source.name}`, value: q, 'aria-label': `Search ${data.source.name}`, 'data-focus-now': toSearch ? '' : null });
   const searchForm = h('form', { class: 'toolbar', role: 'search' }, searchInput, button('Search', { icon: 'search', type: 'submit' }));
   searchForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const value = searchInput.value.trim();
     navigate(`#/addons/${params.plugin}/${params.source}${qs({ q: value })}`);
   });
+
+  /** Nothing to list: a search that found nothing (M04) or an empty folder (M05; the source's own top level too). */
+  function nothing() {
+    if (!q) {
+      // M05: Back goes where the app's own Back goes (goBack), else up to the source (from its top level, to Add-ons).
+      const up = path ? `#/addons/${params.plugin}/${params.source}` : '#/addons';
+      return emptyState({ title: 'This folder is empty', text: 'The add-on has nothing in it yet.', icon: 'folder', action: button('Back', { icon: 'back', onClick: () => goBack(up) }) });
+    }
+    // M04: Clear search shows the same place without the search, with the focus in the head's search field.
+    const clearSearch = () => {
+      focusSearch = true;
+      navigate(`#/addons/${params.plugin}/${params.source}${qs({ path })}`, { replace: true });
+    };
+    return emptyState({ title: `No add-ons match “${q}”`, text: 'Try fewer or different words.', icon: 'search', action: data.source.searchable ? button('Clear search', { icon: 'close', onClick: clearSearch }) : null });
+  }
 
   let next = data.next;
   const more = h('div', { class: 'load-more' });
@@ -95,7 +114,7 @@ export async function render(el, params, query) {
       h('div', {}, h('p', { class: 'eyebrow' }, h('a', { href: '#/addons' }, 'Add-ons'), path || q ? [' · ', h('a', { href: `#/addons/${params.plugin}/${params.source}` }, data.source.name)] : null), h('h1', {}, data.title)),
       data.source.searchable ? searchForm : null,
     ),
-    data.items.length ? gridEl : emptyState({ title: 'Nothing here', text: q ? 'No results — try other words.' : 'This folder is empty.' }),
+    data.items.length ? gridEl : nothing(),
     more,
   );
 }

@@ -8,6 +8,7 @@ import { initials, rowName } from '../live-bits.js';
 import { clockTime, programmeProgress, castableDrm } from '../live.js';
 import { channelTint, nextLine, minutesLeft } from '../live-rules.js';
 import { setBackdrop } from '../backdrop.js';
+import { wordLabel } from '../word-rules.js';
 
 /** The channel's logo, or its initials (also when the logo fails to load). */
 export function ChannelLogo({ c, size = 'md' }) {
@@ -43,7 +44,7 @@ const castLabel = (c) => (c?.drm && touch() ? 'Watch on TV' : 'Cast to…');
 export function ChannelRow({ c, onPlay, onFavourite, onGuide, onCast, castOk, onAppLink = null }) {
   const now = Date.now();
   const more = [
-    c.favourite ? { label: 'Remove from favourites', icon: 'check', onSelect: () => onFavourite(c, false) } : { label: 'Add to favourites', icon: 'plus', onSelect: () => onFavourite(c, true) },
+    c.favourite ? { label: wordLabel('removeFromFavourites'), icon: 'check', onSelect: () => onFavourite(c, false) } : { label: 'Add to favourites', icon: 'plus', onSelect: () => onFavourite(c, true) },
     { label: 'Guide for this channel', icon: 'guide', onSelect: () => onGuide(c) },
     castOk && castable(c) ? { label: castLabel(c), icon: 'cast', onSelect: () => onCast(c) } : null,
     onAppLink ? { label: 'Provider app link…', icon: 'edit', onSelect: () => onAppLink(c) } : null, // admins (v0.28)

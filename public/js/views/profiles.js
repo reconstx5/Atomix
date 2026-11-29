@@ -5,6 +5,7 @@ import { avatar, openDialog, field, toast } from '../components.js';
 import { state, onProfileSelected, setTitle, signOut } from '../app.js';
 import { openStore } from '../offline/store.js';
 import { secure } from '../offline/install.js';
+import { failedToast, whyText } from '../toast-text.js';
 
 // v0.21: the profiles (and a PIN's salted hash) are kept on the device after an online pick, so "Who's watching?" still
 // asks offline — and a PIN still guards a profile from the others there.
@@ -35,6 +36,7 @@ async function askPin(profile) {
   let chosen = null;
   const result = await openDialog({
     title: `Enter ${profile.name}'s PIN`,
+    failed: `Couldn't open ${profile.name}`,
     body: h('div', { class: 'stack' }, h('div', { class: 'pin-avatar' }, avatar(profile, 72)), field('PIN', input)),
     actions: [
       { label: 'Cancel', value: 'cancel' },
@@ -50,7 +52,8 @@ async function askPin(profile) {
         input.value = '';
         input.setAttribute('aria-invalid', 'true');
         input.focus();
-        throw err;
+        // A wrong PIN is the server's own sentence ("Wrong PIN."); anything else gets "Couldn't open <profile>. <why>".
+        throw typeof err?.status === 'number' && err.status < 500 ? new Error(whyText(err)) : err;
       }
       return true;
     },
@@ -74,7 +77,7 @@ export async function render(el) {
       const selected = profile.hasPin ? await askPin(profile) : state.offline ? profile : await api.post(`/api/profiles/${profile.id}/select`, {});
       if (selected) await onProfileSelected(selected);
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast(`Couldn't open ${profile.name}`, err), { type: 'error' });
     }
   }
 

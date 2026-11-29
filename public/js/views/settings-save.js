@@ -1,17 +1,25 @@
-// What the Settings tabs share: save() (a change, then "Saved" or what went wrong, as a toast); useLatest(), the
+// What the Settings tabs share: save() (a change, then the caller's message or what went wrong, as a toast); useLatest(), the
 // guard a card that fetches for itself uses so that an answer arriving after the card has gone, or after a later
 // question, is dropped; firstRead() and useFirstRead(), a card's first read started by its tab's loadTab(); and
 // focusRowAction(), where focus goes after a list row is deleted.
 import { useRef, useCallback, useLayoutEffect } from '../ui.js';
 import { toast } from '../components.js';
+import { failedToast } from '../toast-text.js';
 
-export async function save(fn, message = 'Saved') {
+/**
+ * Run `fn`, then say `message` (a success toast: "Server settings saved", "Kitchen removed from cast devices"). When it
+ * fails, say `failed` and the server's message ("Couldn't save server settings. The database is busy.") and throw again.
+ * There is no default for `message`: the caller names the thing. `failed` (required too) is the caller's own "Couldn't …" sentence (so a
+ * name keeps its capitalisation and a removal says "Couldn't remove …", not "Couldn't save … removed").
+ */
+export async function save(fn, message, failed) {
+  failedToast(failed, ''); // throws, before fn runs, when there is no "Couldn't ..." sentence
   try {
     const out = await fn();
     toast(message, { type: 'success' });
     return out;
   } catch (err) {
-    toast(err.message, { type: 'error' });
+    toast(failedToast(failed, err), { type: 'error' });
     throw err;
   }
 }

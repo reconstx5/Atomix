@@ -3,7 +3,8 @@
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { button, emptyState } from '../components.js';
-import { setTitle, goBack, state } from '../app.js';
+import { setTitle, goBack, state, refreshView } from '../app.js';
+import { couldntProps, canRetry } from '../toast-text.js';
 
 /** A download on this device, read with no connection (v0.22): the reader's data from what was kept with it. */
 async function offlineBook(id) {
@@ -27,7 +28,7 @@ export async function render(el, params, query = {}) {
     try {
       o = await offlineBook(params.id);
     } catch (err) {
-      el.append(emptyState({ title: "This can't be opened", text: err.message }), h('div', { class: 'actions' }, button('Back', { icon: 'back', autofocus: true, onClick: back })));
+      el.append(emptyState(couldntProps('this download', err)), h('div', { class: 'actions' }, button('Back', { icon: 'back', autofocus: true, onClick: back })));
       return;
     }
     setTitle(o.data.item.title);
@@ -38,7 +39,8 @@ export async function render(el, params, query = {}) {
   try {
     data = await api.get(`/api/items/${params.id}`);
   } catch (err) {
-    el.append(emptyState({ title: "This can't be opened", text: err.message }), h('div', { class: 'actions' }, button('Back', { icon: 'back', autofocus: true, onClick: back })));
+    // M17: Try again draws this page again (refreshView), next to Back
+    el.append(emptyState(couldntProps('this title', err)), h('div', { class: 'actions' }, button('Back', { icon: 'back', autofocus: true, onClick: back }), canRetry(err) ? button('Try again', { variant: 'primary', onClick: () => refreshView() }) : null));
     return;
   }
   setTitle(data.item.title);

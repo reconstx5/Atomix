@@ -10,6 +10,7 @@ import { timeAgo, formatClock } from '../dom.js';
 import { toast, confirmDialog, TOASTS } from '../components.js';
 import { asDashboard, scanLine, backgroundNow, backgroundWaiting, failedJobName, serverState } from '../settings-rules.js';
 import { HouseholdStats } from './settings-stats.js';
+import { failedToast } from '../toast-text.js';
 
 export async function loadTab() {
   const [d, tasks, live] = await Promise.all([api.get('/api/admin/dashboard'), api.get('/api/admin/tasks'), api.get('/api/live/status').catch(() => null)]);
@@ -185,7 +186,7 @@ function BackgroundTasks({ t, refresh }) {
   const waiting = backgroundWaiting(t);
   const retry = async () => {
     await api.post('/api/admin/tasks/retry', {});
-    toast('Trying again');
+    toast('Trying again', { type: 'info' }); // M16: the spec's M16 text is about a lost connection; this answers Try again on a failed job
     await refresh();
   };
   return html`<${Panel} title="Background tasks">
@@ -235,7 +236,7 @@ function ComicsCard({ d }) {
       setOwn({ a: found, over: latest.current });
       toast(found?.available ? '7-Zip found' : '7-Zip or unrar not found', { type: found?.available ? 'info' : 'error' });
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast("Couldn't look for 7-Zip", err), { type: 'error' });
     } finally {
       b.disabled = false;
     }

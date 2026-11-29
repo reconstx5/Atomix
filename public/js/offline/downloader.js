@@ -301,7 +301,7 @@ async function prepared(pid, itemId, run) {
         await backoff();
         continue;
       }
-      return fail(pid, itemId, err.message), null;
+      return fail(pid, itemId, err.message), null; // message: kept as the reason shown under "Couldn't download <title>" (M14)
     }
     wait = POLL_MS;
     const job = jobs[0];
@@ -315,14 +315,14 @@ async function prepared(pid, itemId, run) {
           await backoff();
           continue;
         }
-        return fail(pid, itemId, err.message), null;
+        return fail(pid, itemId, err.message), null; // message: kept as the reason shown under "Couldn't download <title>" (M14)
       }
       const again = r?.items?.[0];
       if (!again) return fail(pid, itemId, "This title can't be downloaded any more."), null;
       await progress(pid, itemId, { jobId: again.jobId, status: 'preparing' });
       continue;
     }
-    if (job.status === 'failed') return fail(pid, itemId, job.error || "Couldn't download"), null;
+    if (job.status === 'failed') return fail(pid, itemId, job.error || null), null;
     if (job.status === 'ready') {
       const next = await progress(pid, itemId, { status: 'downloading', size: job.size, ext: job.ext || EXTS[e.format] || 'bin', progress: 1 });
       return next?.status === 'paused' ? null : next;

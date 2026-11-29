@@ -10,6 +10,7 @@ import { confirmDialog } from '../components.js';
 import { asRows, focusAfterRemove, countNoun } from '../settings-rules.js';
 import { userDialog } from './settings-dialogs.js';
 import { focusRowAction } from './settings-save.js';
+import { wordLabel, wordShort, wordTitle } from '../word-rules.js';
 
 export async function loadTab() {
   return asRows(await api.get('/api/users'));
@@ -25,7 +26,7 @@ export function Tab({ data: users, reload }) {
   }, [focus]);
   const edited = async (u) => (await userDialog(u)) === 'ok' && reload();
   async function remove(u) {
-    if (!(await confirmDialog(`Delete ${u.username}?`, 'Their watch history will be removed too.', { confirm: 'Delete user', danger: true }))) return;
+    if (!(await confirmDialog(wordTitle('deleteUser', u.username), 'Their watch history will be removed too.', { confirm: wordLabel('deleteUser'), danger: true }))) return;
     const ids = users.map((x) => x.id);
     await api.del(`/api/users/${u.id}`);
     await reload();
@@ -54,7 +55,7 @@ export function Tab({ data: users, reload }) {
                   title=${u.username}
                   items=${[
                     { label: 'Edit', icon: 'edit', title: `Edit ${u.username}`, onSelect: () => edited(u) },
-                    u.id !== meId ? { label: 'Delete', icon: 'trash', danger: true, title: `Delete ${u.username}`, onSelect: () => remove(u) } : null,
+                    u.id !== meId ? { label: wordShort('deleteUser'), icon: 'trash', danger: true, title: `Delete ${u.username}`, onSelect: () => remove(u) } : null,
                   ]}
                 />
               </td>

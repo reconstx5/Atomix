@@ -232,7 +232,7 @@ if (LEGS.includes('empty')) {
   await visit(page, '#/item/900003');
   const a = await page.evaluate(() => ({ art: document.querySelector('.detail-header')?.dataset.art, title: document.querySelector('.detail-title')?.textContent, hidden: document.querySelector('.detail-title')?.classList.contains('visually-hidden'), overview: document.querySelector('.overview')?.textContent }));
   check('empty: no pictures → data-art="poster" and the typed title', a.art === 'poster' && a.title === 'Untitled Home Movie' && !a.hidden, JSON.stringify(a));
-  check('empty: no overview → "No description yet."', a.overview === 'No description yet.', a.overview);
+  check('empty: no overview → "No description yet"', a.overview === 'No description yet', a.overview);
   await visit(page, '#/item/900004', 1800);
   const b = await page.evaluate(() => ({ hidden: document.querySelector('.detail-title')?.classList.contains('visually-hidden'), hasLogo: document.querySelector('.logo-box')?.classList.contains('has-logo'), img: Boolean(document.querySelector('.detail-logo')) }));
   check('empty: a logo that fails keeps the typed title, no has-logo', b.hidden === false && b.hasLogo === false, JSON.stringify(b));
@@ -244,7 +244,7 @@ if (LEGS.includes('empty')) {
   check('empty: a show with no seasons has no tabs and an empty panel', d.tabs === 0 && d.panel === '', JSON.stringify(d));
   await visit(page, '#/item/900015');
   const e = await page.evaluate(() => document.querySelector('.season-panel')?.textContent.trim());
-  check('empty: a season with no episodes says "No episodes found."', e === 'No episodes found.', e);
+  check('empty: a season with no episodes says "No episodes yet"', e.startsWith('No episodes yet'), e);
   await visit(page, '#/item/900050');
   const x = await page.evaluate(() => ({ actions: [...document.querySelectorAll('.detail-header .actions > *')].map((el) => el.getAttribute('aria-label') || el.textContent.trim()), ends: Boolean(document.querySelector('.ends-at')), focus: document.activeElement?.textContent?.trim() }));
   check('empty: an extra on its own has no Play, Resume, Download or ends-at', !x.actions.some((t) => /^(Play|Resume|Download)/.test(t || '')) && !x.ends, JSON.stringify(x));

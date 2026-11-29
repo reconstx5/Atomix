@@ -3,7 +3,7 @@
 // check and unsubscribe. A Kids profile sees the show and its episodes only.
 import { api } from '../api.js';
 import { h, clear, timeAgo } from '../dom.js';
-import { art, button, toast, openDialog, confirmDialog, field, toggle, episodeCaption, moreButton } from '../components.js';
+import { art, button, emptyNote, toast, openDialog, confirmDialog, field, toggle, episodeCaption, moreButton } from '../components.js';
 import { setTitle, navigate, canAdmin } from '../app.js';
 import { setBackdrop } from '../backdrop.js';
 import { playEpisode } from '../spoken.js';
@@ -114,14 +114,25 @@ export async function render(el, params, query = {}, first = null) {
     );
   }
 
+  function pick(v) {
+    filter = v;
+    draw();
+    chips.querySelector('[aria-pressed="true"]')?.focus();
+  }
+  /** What the list says with nothing in it. M13 (every episode played): Show played episodes presses the All filter. */
+  function nothing() {
+    if (filter === 'unplayed' && data.episodes.length) return emptyNote({ title: 'Nothing left to play', text: "You've played every episode in this view.", action: button('Show played episodes', { variant: 'ghost', onClick: () => pick('all') }) });
+    return filter === 'downloaded' ? 'No episodes on the server yet.' : 'No episodes yet.';
+  }
+
   function draw() {
     const eps = shown();
     clear(chips).append(
       ...FILTERS.map(([v, label]) =>
-        h('button', { type: 'button', class: 'season-tab', 'aria-pressed': String(filter === v), onClick: () => ((filter = v), draw(), chips.querySelector('[aria-pressed="true"]')?.focus()) }, label),
+        h('button', { type: 'button', class: 'season-tab', 'aria-pressed': String(filter === v), onClick: () => pick(v) }, label),
       ),
     );
-    clear(list).append(...(eps.length ? eps.map(episodeRow) : [h('li', { class: 'muted episode-empty' }, filter === 'unplayed' ? 'Nothing left to play.' : filter === 'downloaded' ? 'No episodes on the server yet.' : 'No episodes yet.')]));
+    clear(list).append(...(eps.length ? eps.map(episodeRow) : [h('li', { class: 'muted episode-empty' }, nothing())]));
     const q = queueable();
     clear(playBtn).append(
       button('Play unplayed in order', {
@@ -215,6 +226,7 @@ async function keepDialog(show, feed, done) {
   let deletePlayed = Boolean(feed?.deletePlayed);
   await openDialog({
     title: 'Keep settings',
+    failed: "Couldn't save the keep settings",
     body: h(
       'div',
       { class: 'stack' },
@@ -227,7 +239,7 @@ async function keepDialog(show, feed, done) {
     ],
     onSubmit: async () => {
       await api.patch(`/api/podcasts/${show.id}`, { keep: keep.value === 'all' ? 'all' : Number(keep.value), deletePlayed });
-      toast('Keep settings saved');
+      toast('Keep settings saved', { type: 'success' });
       await done();
     },
   });

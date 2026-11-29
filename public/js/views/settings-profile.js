@@ -24,7 +24,9 @@ export async function loadTab() {
 
 // save() has already said what went wrong (a toast); nothing more is done with the failure.
 const quietly = (p) => p.catch(() => {});
-const savePrefs = (prefs, message) => quietly(save(() => updatePrefs(prefs), message));
+// `thing` is the setting in lower case ("text size"): "Text size saved", or "Couldn't save the text size. <why>"; `noun` is what
+// the error calls it when "the <thing>" would not read right ("the reduce motion setting").
+const savePrefs = (prefs, thing, noun = `the ${thing}`) => quietly(save(() => updatePrefs(prefs), `${thing[0].toUpperCase()}${thing.slice(1)} saved`, `Couldn't save ${noun}`));
 
 export function Tab() {
   // While signing out the user and profile go before the sign-in page replaces this one: the tab stays as drawn.
@@ -73,29 +75,29 @@ function Appearance({ prefs, themes, current }) {
       ${themes.map((t) => html`<${ThemeCard} key=${t.id} theme=${t} selected=${t.id === current} />`)}
     </div>
     <${AccentPicker} prefs=${prefs} themes=${themes} themeId=${current} />
-    <${Toggle} label="Reduce motion" checked=${prefs.reduceMotion} onChange=${(v) => savePrefs({ reduceMotion: v })} hint="Nothing grows, slides or zooms. Fades stay, so you can still see what changed." />
+    <${Toggle} label="Reduce motion" checked=${prefs.reduceMotion} onChange=${(v) => savePrefs({ reduceMotion: v }, 'reduce motion', 'the reduce motion setting')} hint="Nothing grows, slides or zooms. Fades stay, so you can still see what changed." />
     <${PillChoice}
       label="Glass"
       options=${[['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']]}
       value=${start.glass}
-      onPick=${(v) => savePrefs({ glass: v, reduceEffects: null })}
+      onPick=${(v) => savePrefs({ glass: v, reduceEffects: null }, 'glass', 'the glass setting')}
       hint="How see-through menus and panels are. Solid is easiest to read and fastest on TVs."
     />
     ${start.oled === null
       ? null
-      : html`<${Toggle} label="True black (for OLED screens)" checked=${start.oled} onChange=${(v) => savePrefs({ oled: v })} hint="A black page with thin edges on panels. Saves power on OLED TVs and phones." />`}
-    <${Toggle} label="More contrast" checked=${start.contrast} onChange=${(v) => savePrefs({ contrast: v ? 'more' : 'normal' })} hint="Stronger text, solid panels and clear edges on buttons and cards." />
+      : html`<${Toggle} label="True black (for OLED screens)" checked=${start.oled} onChange=${(v) => savePrefs({ oled: v }, 'true black', 'the true black setting')} hint="A black page with thin edges on panels. Saves power on OLED TVs and phones." />`}
+    <${Toggle} label="More contrast" checked=${start.contrast} onChange=${(v) => savePrefs({ contrast: v ? 'more' : 'normal' }, 'more contrast', 'the more contrast setting')} hint="Stronger text, solid panels and clear edges on buttons and cards." />
     <${PillChoice}
       label="Text size"
       options=${[[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']]}
       value=${prefs.textScale || 1}
-      onPick=${(v) => savePrefs({ textScale: v })}
+      onPick=${(v) => savePrefs({ textScale: v }, 'text size')}
       hint="Makes the words bigger everywhere in Atomix."
     />
     <${Toggle}
       label="Play previews on cards"
       checked=${prefs.cardPreviews !== false}
-      onChange=${(v) => savePrefs({ cardPreviews: v })}
+      onChange=${(v) => savePrefs({ cardPreviews: v }, 'card previews', 'the card previews setting')}
       hint="After a moment on a title, a few silent seconds of it play on the card. Never on kids profiles or with Reduce motion on."
     />
   <//>`;
@@ -105,7 +107,7 @@ function Appearance({ prefs, themes, current }) {
 function ThemeCard({ theme: t, selected }) {
   const p = t.preview || {};
   const style = { '--sw-bg': p.background || '#111', '--sw-surface': p.surface || '#222', '--sw-accent': p.accent || '#f60' };
-  return html`<button type="button" class="theme-card" role="radio" aria-checked=${String(selected)} onClick=${() => savePrefs({ theme: t.id }, `Theme: ${t.name}`)}>
+  return html`<button type="button" class="theme-card" role="radio" aria-checked=${String(selected)} onClick=${() => quietly(save(() => updatePrefs({ theme: t.id }), `Theme: ${t.name}`, "Couldn't save the theme"))}>
     <span class="theme-swatch" style=${style}><span class=${`sw-nav sw-${t.layout}`}></span><span class="sw-card"></span><span class="sw-card"></span><span class="sw-card"></span></span>
     <span class="theme-name">${t.name}</span>
     <span class="theme-desc">${t.description}</span>
@@ -137,7 +139,7 @@ function AccentPicker({ prefs, themes, themeId }) {
   async function pick(value) {
     setInvalid('false');
     try {
-      await save(() => updatePrefs({ accent: value }), value ? 'Accent colour updated' : 'Accent colour: theme default');
+      await save(() => updatePrefs({ accent: value }), value ? 'Accent colour saved' : 'Accent colour: theme default', "Couldn't save the accent colour");
     } catch {
       return; // save() has said what went wrong
     }
@@ -212,20 +214,20 @@ function Playback({ prefs }) {
   return html`<${Panel} title="Playback">
     <div class="form-grid">
       <${Field} label="Default quality" hint="Lower quality converts video on the server to save bandwidth.">
-        <${Select} options=${QUALITIES} value=${prefs.quality || 'original'} onChange=${(v) => savePrefs({ quality: v })} />
+        <${Select} options=${QUALITIES} value=${prefs.quality || 'original'} onChange=${(v) => savePrefs({ quality: v }, 'default quality')} />
       <//>
       <${Field} label="Subtitle size">
-        <${Select} options=${SUB_SIZES} value=${prefs.subtitleSize || 1} onChange=${(v) => savePrefs({ subtitleSize: Number(v) })} />
+        <${Select} options=${SUB_SIZES} value=${prefs.subtitleSize || 1} onChange=${(v) => savePrefs({ subtitleSize: Number(v) }, 'subtitle size')} />
       <//>
       <${Field} label="Preferred subtitle language" hint="Two-letter code. Leave empty to only show forced subtitles.">
-        <input placeholder="e.g. en" maxlength="3" size="6" ref=${subLang} onChange=${(e) => savePrefs({ subtitleLanguage: language(e) })} />
+        <input placeholder="e.g. en" maxlength="3" size="6" ref=${subLang} onChange=${(e) => savePrefs({ subtitleLanguage: language(e) }, 'subtitle language')} />
       <//>
       <${Field} label="Preferred audio language">
-        <input placeholder="e.g. en" maxlength="3" size="6" ref=${audioLang} onChange=${(e) => savePrefs({ audioLanguage: language(e) })} />
+        <input placeholder="e.g. en" maxlength="3" size="6" ref=${audioLang} onChange=${(e) => savePrefs({ audioLanguage: language(e) }, 'audio language')} />
       <//>
     </div>
-    <${Toggle} label="Play the next episode automatically" checked=${prefs.autoplayNext !== false} onChange=${(v) => savePrefs({ autoplayNext: v })} />
-    <${Toggle} label="Skip intros automatically" checked=${prefs.skipIntros === true} onChange=${(v) => savePrefs({ skipIntros: v })} hint="You can still choose Watch it when it skips." />
+    <${Toggle} label="Play the next episode automatically" checked=${prefs.autoplayNext !== false} onChange=${(v) => savePrefs({ autoplayNext: v }, 'autoplay', 'the autoplay setting')} />
+    <${Toggle} label="Skip intros automatically" checked=${prefs.skipIntros === true} onChange=${(v) => savePrefs({ skipIntros: v }, 'skip intros', 'the skip intros setting')} hint="You can still choose Watch it when it skips." />
   <//>`;
 }
 
@@ -239,7 +241,7 @@ function MenuCard({ pinnedPref }) {
   const ids = pinned.map((l) => l.id);
   async function set(list, id, action) {
     try {
-      await save(() => updatePrefs({ pinnedLibraries: list }), 'Menu updated');
+      await save(() => updatePrefs({ pinnedLibraries: list }), 'Menu saved', "Couldn't save the menu");
     } catch {
       return; // save() has said what went wrong
     }
@@ -271,14 +273,14 @@ function MenuCard({ pinnedPref }) {
 // ---------------- Listening (v0.22): audiobooks and podcasts skip back and forward by these ----------------
 function ListeningCard({ prefs }) {
   const pick = (values, current, key, label) =>
-    html`<${Field} label=${label}><${Select} options=${values.map((v) => [v, `${v} seconds`])} value=${current} onChange=${(v) => savePrefs({ [key]: Number(v) })} /><//>`;
+    html`<${Field} label=${label}><${Select} options=${values.map((v) => [v, `${v} seconds`])} value=${current} onChange=${(v) => savePrefs({ [key]: Number(v) }, label.toLowerCase(), `the ${label.toLowerCase()} time`)} /><//>`;
   return html`<${Panel} title="Listening">
     <p class="muted">For audiobooks and podcasts: the skip buttons, J and L, and Left and Right on the player bar.</p>
     <div class="form-grid">
       ${pick([5, 10, 15, 30, 45, 60], prefs.spokenBack ?? 15, 'spokenBack', 'Skip back')}
       ${pick([10, 15, 30, 45, 60, 90, 120], prefs.spokenForward ?? 30, 'spokenForward', 'Skip forward')}
     </div>
-    <${Toggle} label="Even out volume between songs" checked=${prefs.levelVolume !== false} onChange=${(v) => savePrefs({ levelVolume: v })} hint="Quiet and loud songs play at about the same volume. Not on iPhone or iPad." />
+    <${Toggle} label="Even out volume between songs" checked=${prefs.levelVolume !== false} onChange=${(v) => savePrefs({ levelVolume: v }, 'volume levelling', 'the volume levelling setting')} hint="Quiet and loud songs play at about the same volume. Not on iPhone or iPad." />
   <//>`;
 }
 
@@ -294,7 +296,7 @@ function AccountCard({ user, profile }) {
     quietly(
       save(async () => {
         state.user = (await api.patch('/api/me', { displayName: value })).user;
-      }),
+      }, 'Display name saved', "Couldn't save the display name"),
     );
   };
   async function changePassword(e) {
@@ -302,7 +304,7 @@ function AccountCard({ user, profile }) {
     if (next.current.value !== confirm.current.value) return toast("New passwords don't match", { type: 'error' });
     const fields = form.current; // taken before the request: the card may have gone by the time the answer comes
     try {
-      await save(() => api.post('/api/me/password', { current: cur.current.value, password: next.current.value }), 'Password changed. Other devices were signed out.');
+      await save(() => api.post('/api/me/password', { current: cur.current.value, password: next.current.value }), 'Password changed. Other devices were signed out.', "Couldn't change the password");
     } catch {
       return; // save() has said what went wrong
     }

@@ -6,8 +6,10 @@ import { Panel, RowActions } from '../ui/forms.js';
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { toast, openDialog, field, confirmDialog } from '../components.js';
-import { asWebApps, loadProblem, WHAT } from '../settings-rules.js';
+import { asWebApps, loadFailedToast, WHAT } from '../settings-rules.js';
 import { useLatest } from './settings-save.js';
+import { wordLabel, wordTitle } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 const HOME_STATUS = {
   household: 'Choose which rows Home shows and in what order.',
@@ -86,7 +88,7 @@ export function HouseholdHome({ apps: first }) {
       setApps(next);
       if (focusName) setFocus({ name: focusName });
     } catch (err) {
-      if (current()) toast(loadProblem(err, WHAT.server), { type: 'error' });
+      if (current()) toast(loadFailedToast(err, WHAT.server), { type: 'error' });
     }
   }
   // After a dialog's "ok": the first button of the row whose text starts with the name typed, as today.
@@ -98,11 +100,11 @@ export function HouseholdHome({ apps: first }) {
     if (name !== null) refresh(name);
   }
   async function remove(a) {
-    if (!(await confirmDialog(`Remove ${a.name}?`, 'Its tile leaves everyone’s Home.', { confirm: 'Remove from Home', danger: true }))) return;
+    if (!(await confirmDialog(wordTitle('removeFromHome', a.name), 'Its tile leaves everyone’s Home.', { confirm: wordLabel('removeFromHome'), danger: true }))) return;
     try {
       await api.del(`/api/admin/web-apps/${a.id}`);
     } catch (err) {
-      return toast(err.message, { type: 'error' });
+      return toast(failedToast(`Couldn't remove ${a.name}`, err), { type: 'error' });
     }
     refresh();
   }
@@ -120,7 +122,7 @@ export function HouseholdHome({ apps: first }) {
                 title=${a.name}
                 items=${[
                   { label: 'Edit', icon: 'edit', onSelect: () => edit(a) },
-                  { label: 'Remove', icon: 'trash', danger: true, onSelect: () => remove(a) },
+                  { label: wordLabel('removeFromHome'), icon: 'trash', danger: true, onSelect: () => remove(a) },
                 ]}
               />
             </li>`,

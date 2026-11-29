@@ -5,6 +5,10 @@ import { openSheet, toast, announce } from '../components.js';
 import { state } from '../app.js';
 import { secure } from './install.js';
 import { downloads } from './downloader.js';
+import { wordLabel } from '../word-rules.js';
+import { failedDownloadText, failedToast } from '../toast-text.js';
+
+export const failedText = (st) => failedDownloadText(st?.error);
 
 const QUALITIES = [
   ['480', '480p', 'smallest'],
@@ -33,23 +37,24 @@ function pickQuality(title) {
   });
 }
 
-/** Start downloading these titles (asking the quality for videos). */
-export async function startDownload({ itemIds, listId, title, kind }) {
+/** Start downloading these titles (asking the quality for videos). `replace`: a failed download of this title, removed once the quality is picked. */
+export async function startDownload({ itemIds, listId, title, kind, replace = null }) {
   const music = kind === 'track' || kind === 'album' || kind === 'artist';
   const quality = music ? null : await pickQuality(title);
   if (!music && !quality) return;
   try {
+    if (replace != null) await downloads.remove(replace);
     const r = await downloads.start({ itemIds, listId }, quality);
     const msg = r.added ? `Downloading ${r.added === 1 ? title : `${r.added} titles`}` : 'Already downloaded';
     toast(r.skipped ? `${msg} (${r.skipped} not available)` : msg, { type: 'success' });
     announce(msg);
   } catch (err) {
-    toast(err.message, { type: 'error' });
+    toast(failedToast(`Couldn't download ${title}`, err), { type: 'error' });
   }
 }
 
-/** What a title's download is doing, in words for its button. */
-export function stateLabel(st) {
+/** What a title's download is doing, in words (`title`: names it when it failed, where the button's own page doesn't). */
+export function stateLabel(st, title = '') {
   if (!st) return 'Download';
   if (st.status === 'ready') return 'Downloaded';
   if (st.status === 'preparing') return `Preparing… ${Math.round((st.progress || 0) * 100)}%`;
@@ -57,15 +62,14 @@ export function stateLabel(st) {
   if (st.status === 'waiting') return 'Waiting for the connection';
   if (st.status === 'paused') return 'Paused';
   if (st.status === 'expired') return 'Connect to keep';
-  return "Couldn't download";
+  return title ? `Couldn't download ${title}` : "Couldn't download";
 }
 
 /** The sheet for a title that already has a download. */
 export async function manage(item) {
   const st = await downloads.state(item.id);
   if (!st || st.status === 'failed') {
-    if (st) await downloads.remove(item.id);
-    return startDownload({ itemIds: [item.id], title: item.title, kind: item.kind });
+    return startDownload({ itemIds: [item.id], title: item.title, kind: item.kind, replace: st ? item.id : null });
   }
   const playHref = item.kind === 'track' ? null : `#/play/${item.id}?offline=1`;
   openSheet(item.title, [
@@ -73,7 +77,7 @@ export async function manage(item) {
     st.status === 'paused' ? { label: 'Resume download', icon: 'download', onSelect: () => downloads.resume(item.id) } : null,
     ['preparing', 'downloading', 'waiting'].includes(st.status) ? { label: 'Pause download', icon: 'pause', onSelect: () => downloads.pause(item.id) } : null,
     {
-      label: st.status === 'ready' ? 'Remove download' : 'Cancel download',
+      label: st.status === 'ready' ? wordLabel('removeDownload') : 'Cancel download',
       icon: 'trash',
       danger: true,
       onSelect: async () => {

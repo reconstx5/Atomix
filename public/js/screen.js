@@ -1,7 +1,7 @@
 // Mounting a page (v0.26): a view module either exports render(el, params, query) as before, or a Preact component
 // `Screen` taking { params, query, data }. A Screen's module may also export load(params, query): the router waits
 // for it (as it waits for an old view's render), so the page is announced, focused and scrolled once its data is
-// drawn, and a failed load shows the router's usual "Something went wrong" / "Nothing here" page.
+// drawn, and a failed load shows the router's usual "Couldn't load this page" / "Nothing here" page.
 // Preact only runs when a Screen is opened: pages that are still render(el) views don't start it (the page fetches
 // its files with the boot, so a first Screen doesn't wait for them; src/http/page.js).
 // A route may name the Screen's data module (`data:` in app.js's routes): the router starts its load() at once,

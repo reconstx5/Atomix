@@ -436,6 +436,11 @@ html[data-motion="reduce"] .art.loaded .art-placeholder { transition-property: v
 .empty-state .empty-icon { width: 84px; height: 84px; margin: 0 auto var(--space-4); display: grid; place-items: center; border-radius: var(--r-xl); background: var(--surface); color: var(--accent); }
 .empty-state p { color: var(--text-dim); }
 .empty-state .btn { margin-top: var(--space-2); }
+.empty-note { margin-bottom: var(--space-3); }
+li > .empty-note { margin-bottom: 0; }
+.empty-note > :is(strong, span) { display: block; }
+.empty-note > strong { color: var(--text); }
+.empty-note > .actions { margin-top: var(--space-2); }
 /* Inside a panel or a list section: the same empty state, without the full-page spacing. */
 :is(.panel, .section-empty, .cast-devices) .empty-state { margin: var(--space-3) auto; padding-block: var(--space-2); }
 :is(.panel, .section-empty, .cast-devices) .empty-state .empty-icon { width: 56px; height: 56px; margin-bottom: var(--space-2); border-radius: var(--r-lg); }

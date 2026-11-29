@@ -13,6 +13,7 @@ import { fetchAll, rememberGroup } from './live-data.js';
 import { spotKeep } from '../live-rules.js';
 import { setFavourite, setZapOrder, playChannel, recordProgramme } from '../live.js';
 import { hiddenFilter, hiddenCount, deviceNow, whenDeviceKnown, showAllNow, setShowAll, switchLabel } from '../dash/playable.js';
+import { failedToast } from '../toast-text.js';
 
 export { load } from './live-data.js';
 
@@ -28,6 +29,7 @@ export async function appLinkDialog(c) {
   let unchanged = false;
   const v = await openDialog({
     title: `Provider app link for ${c.name}`,
+    failed: "Couldn't save the app link",
     body: h('div', {}, field('Address (https)', url, "Opens the provider's own app or site on a device that can't play this channel."), field('Button name', name, 'Shown as "Open <name>".')),
     actions: [
       { label: 'Cancel', value: 'cancel' },
@@ -47,7 +49,7 @@ export async function appLinkDialog(c) {
     },
   });
   if (unchanged) return false;
-  if (v === 'save') toast(`Saved the app link for ${c.name}`);
+  if (v === 'save') toast(`App link saved for ${c.name}`, { type: 'success' });
   else if (v === 'default') toast(`${c.name} uses its default app link again`);
   return v === 'save' || v === 'default';
 }
@@ -247,7 +249,7 @@ function Channels({ first, orbit, view }) {
       toast(r?.recording?.status === 'scheduled' ? `Recording scheduled: ${c.now.title}` : `Recording ${c.now.title}`);
       if (r?.clash) toast(r.clash, { type: 'warning', timeout: 9000 });
     } catch (err) {
-      toast(err.message, { type: 'error', timeout: 9000 }); // spoken by the alert region
+      toast(failedToast(`Couldn't record ${c.now.title}`, err), { type: 'error', timeout: 9000 }); // spoken by the alert region
     } finally {
       recording.current = false;
     }

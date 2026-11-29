@@ -38,10 +38,16 @@
 //  S00-11  a `spinner(` call whose first argument (the label) is missing or is only the options object, or a `<${Spinner} …>`
 //          element with no `label=` (any .js under public/js; the definition and imports are not calls, and the decorative ring
 //          inside a Button, `class="spinner btn-spinner"`, is markup, not a call). A spinner names what it waits for (C8): no default.
-//  S04-02  (listing) `err.message`, `error.message` or `e.message` shown to the person (toast/textContent/h()/showError/
-//          a template) with no "Couldn't" in the three lines before to the line after. Regex tests, postMessage, request
-//          bodies and `message: ...` fields are not display.
-//  S04-05  toast text that is just 'Saved' or 'Updated'.
+//  S04-02  (hard fail: the baseline is empty and test/drift.test.js fails on any hit) `err.message`, `error.message`, `e.message`,
+//          `ex.message`, `problem.message`, `failure.message` or `<x>.error.message` shown to the person (toast/textContent/h()/
+//          showError/setError/a template/a returned or stored value). A block says `couldnt(thing, err)`, a one-line error
+//          `failedToast("Couldn't …", err)` (the error itself, not its message: toast-text.js's whyText reads it). A value that is
+//          only logged, only tested, or carried to a place that shows it under a Couldn't title keeps the message with an
+//          end-of-line `// message: <why>` marker (reason required; an empty reason still counts). Regex tests, postMessage,
+//          request bodies and `message: ...` fields are not display.
+//  S04-05  toast, said() or announce() text that is just 'Saved' or 'Updated' (a trailing full stop too, or a default of that text), and in a file that
+//          imports save() from settings-save.js, a `save(` call without its message and failed arguments (or `savePrefs(` without its thing) (read as spinnerCalls
+//          does, across lines to the balancing bracket). A save names the thing it saved (C7): no default.
 //  S04-06  a bare & (not &amp;, &&, &#...; or another entity) in a visible string: a string literal on a line of html`...`,
 //          label=/title=/placeholder=/aria-label=, toast()/confirm(), h(), or text between tags.
 import fs from 'node:fs';
@@ -173,9 +179,11 @@ function lintCss(file, raw) {
 }
 
 // ---------- JS ----------
-const MSG = /\b(?:err|error|e)\.message\b/;
-const NOT_DISPLAY = /postMessage|\bbody:|\bmessage:|licenceUrl|\?\?\s*err|^\s*(?:\/\/|\*)/;
-const DISPLAY_CTX = /toast\w*\(|textContent|innerText|innerHTML|\bh\(|showError|\$\{|html`|<p|setError|alert\(|return\s+err|formError|\.then\(|\bfail\(|onError|\.catch\(/;
+const MSG = /(?:\b(?:err|error|e|ex|problem|failure)|\.error)\??\.message\b/;
+const MESSAGE_MARK = /\/\/\s*message:\s*\S/; // `// message: <why>` ends the line; the reason is required
+const NOT_DISPLAY = /^\s*(?:\/\/|\*)/;
+// `const { message } = err` takes the message out without naming it; it is shown later, so it is a hit too.
+const DESTRUCTURED = /\{[^}]*\bmessage\b[^}]*\}\s*=\s*(?:err|error|e|ex|problem|failure)\b/;
 const VISIBLE_CTX = /html`|\blabel=|\btitle=|\bplaceholder=|aria-label|\btoast\w*\(|\bconfirm\(|\bh\(|>[^<>]*\s&\s[^<>]*</;
 const STRING = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
 const BARE_AMP = /(?<![&\w])&(?!&|amp;|lt;|gt;|nbsp;|quot;|apos;|#\d|#x[0-9a-f]|\w+;)/i;
@@ -187,13 +195,23 @@ function lintJs(file, raw) {
   const clean = text.split('\n').map((l) => (/^\s*\/\//.test(l) ? '' : l));
   clean.forEach((ln, i) => {
     const n = i + 1;
-    const shown = ln.replace(/\.test\(\s*(?:err|error|e)\.message\s*\)/g, ''); // a regex test is not display
-    if (MSG.test(shown) && !NOT_DISPLAY.test(shown) && DISPLAY_CTX.test(shown)) {
-      const near = clean.slice(Math.max(0, i - 3), i + 2).join('\n');
-      if (!/Couldn't|Couldn’t/.test(near)) hits.push({ rule: 'S04-02', file, line: n, value: ln.trim().slice(0, 120) });
+    // Tested or compared, not shown: .test(x.message), .exec(x.message), x.message.startsWith(...), x.message !== '...', console.*(...).
+    // Only the uses that are not shown are taken out, one by one (a line that also toasts the message stays a hit):
+    // .test / .exec / .match / .includes(x.message), x.message.startsWith / endsWith / includes / test(...), x.message === '...',
+    // a request body (body: x.message), a message handed to a field (message: x.message), x.message ?? x, console.*(...).
+    const shown = ln
+      .replace(/\.(?:test|exec|match|includes)\(\s*[\w.?]+\.message\s*\)/g, '')
+      .replace(/[\w.?]+\.message\.(?:startsWith|endsWith|includes|test)\(/g, '(')
+      .replace(/[\w.?]+\.message\s*[!=]==?\s*['"`]/g, "'")
+      .replace(/\b(?:body|message):\s*[\w.?]+\.message/g, '')
+      .replace(/[\w.?]+\.message\s*\?\?\s*(?:err|error|e)\b/g, '')
+      .replace(/console\.\w+\([^;]*/g, '')
+      .replace(/\/\/\s*message:.*$/, '');
+    if ((MSG.test(shown) || DESTRUCTURED.test(shown)) && !NOT_DISPLAY.test(shown)) {
+      if (!MESSAGE_MARK.test(ln)) hits.push({ rule: 'S04-02', file, line: n, value: ln.trim().slice(0, 120) });
     }
-    const t = /\btoast\w*\(\s*(['"`])(Saved|Updated)\1/.exec(ln);
-    if (t) hits.push({ rule: 'S04-05', file, line: n, value: t[2] });
+    const t = /\b(?:toast\w*|said|announce)\(\s*(['"`])(Saved|Updated)\.?\1|\b(?:message|msg|said|what)\s*=\s*(['"`])(Saved|Updated)\.?\3/.exec(ln);
+    if (t) hits.push({ rule: 'S04-05', file, line: n, value: t[2] || t[4] });
     // S04-06: bare & in a visible string (string literal on a visible line, or text between tags)
     if (VISIBLE_CTX.test(ln)) {
       const seen = new Set();
@@ -204,6 +222,38 @@ function lintJs(file, raw) {
   });
   hits.push(...confirmCalls(file, clean.join('\n')));
   hits.push(...spinnerCalls(file, clean.join('\n')));
+  hits.push(...saveCalls(file, clean.join('\n')));
+  return hits;
+}
+
+// S04-05: save( calls (settings-save.js's save(fn, message, failed): three arguments) and savePrefs( calls (the Profile tab's
+// savePrefs(prefs, thing): two) with fewer arguments. Only in a file that imports save from settings-save; another file's own
+// save() is not this one. Read as spinnerCalls does (strings skipped, to the balancing bracket); a trailing comma adds none.
+function saveCalls(file, text) {
+  const hits = [];
+  if (!/import\s*\{[^}]*save[^}]*\}\s*from\s*['"][^'"]*settings-save/.test(text)) return hits;
+  for (const m of text.matchAll(/(?<![\w$.])(save|savePrefs)\s*\(/g)) {
+    if (/function\s+$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue; // the definition
+    if (/(?<!:)\/\//.test(text.slice(text.lastIndexOf('\n', m.index) + 1, m.index))) continue; // in a trailing // comment
+    const need = m[1] === 'save' ? 3 : 2;
+    let depth = 1, i = m.index + m[0].length, args = 0, fresh = true;
+    while (i < text.length && depth > 0) {
+      const ch = text[i];
+      if (ch === "'" || ch === '"' || ch === '`') {
+        let j = i + 1;
+        while (j < text.length && text[j] !== ch) j += text[j] === '\\' ? 2 : 1;
+        if (fresh) { args++; fresh = false; }
+        i = j + 1;
+        continue;
+      }
+      if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if (ch === ')' || ch === ']' || ch === '}') depth--;
+      if (depth === 1 && ch === ',') fresh = true;
+      else if (depth > 0 && fresh && /\S/.test(ch)) { args++; fresh = false; }
+      i++;
+    }
+    if (args < need) hits.push({ rule: 'S04-05', file, line: text.slice(0, m.index).split('\n').length, value: text.slice(m.index, m.index + 80).split('\n')[0].trim() });
+  }
   return hits;
 }
 

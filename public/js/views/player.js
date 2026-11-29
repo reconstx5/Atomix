@@ -19,6 +19,9 @@ import { joinTogether, startRoom, joinRoom, newsLine } from '../together.js';
 import { listable, unplayableHere, deviceNow, deviceSoon, mayHide } from '../dash/playable.js';
 import { guide as fetchGuide, channels as fetchChannels, protectionOf, castableDrm, zapOrder, setZapOrder, neighbour, zapQueue, programmeTimes, clockTime, programmeProgress, channelLabel, sessionPath, takeOver } from '../live.js';
 import { rowName, channelLogo, lockBadge } from '../live-bits.js';
+import { failedToast, whyText } from '../toast-text.js';
+
+const PLAY_FAILED = 'Something went wrong on the server.'; // the overlay's text when an error has no words of its own
 
 const QUALITIES = [
   ['original', 'Original'],
@@ -256,7 +259,7 @@ export async function render(el, params, query) {
     api.post('/api/client-log', { message, details: details.filter(Boolean), itemId: liveMode ? undefined : Number(params.id) || undefined, liveChannelId: liveMode ? params.live : undefined }).catch(() => {});
   }
   function showError(message) {
-    clear(errorEl).append(h('h2', {}, "Can't play this right now"), h('p', {}, message));
+    clear(errorEl).append(h('h2', {}, "Couldn't play this"), h('p', {}, message)); // C5: the overlay keeps its look; its title is a Couldn't
     if (mediaErrors.length) errorEl.append(h('p', { class: 'muted small player-error-details' }, `Details: ${mediaErrors.join('; ')}`));
     reportProblem(message);
     // v0.27: an encrypted channel on a plain (http) page: the secure address plays it, if there is one.
@@ -416,7 +419,7 @@ export async function render(el, params, query) {
       if (carried) audioDelayDirty = true; // not saved: the next restart (or leaving) still sends it
       seekTarget = null; // not restarting any more: Watch together hears this member is ready (it can't play)
       together?.restartFailed?.();
-      showError(err.message);
+      showError(whyText(err) || PLAY_FAILED);
       return;
     }
     if (destroyed) {
@@ -684,7 +687,7 @@ export async function render(el, params, query) {
     if (liveMode && reconnect()) return;
     const code = video.error?.code;
     const label = { direct: 'Direct play', remux: 'Remuxing', transcode: 'Converting' }[session?.mode] || session?.mode || 'Playing';
-    mediaErrors.push(`${label} (${session?.delivery || '?'}): error ${code ?? '?'}${video.error?.message ? ` — ${video.error.message}` : ''}`);
+    mediaErrors.push(`${label} (${session?.delivery || '?'}): error ${code ?? '?'}${video.error?.message ? ` — ${video.error.message}` : ''}`); // message: the browser's own words, shown as "Details" under the Couldn't title
     if (!isSource && session && !retried && session.mode !== 'transcode') {
       retried = true;
       setNotice("This browser couldn't play the original, so the server is converting it.");
@@ -773,13 +776,13 @@ export async function render(el, params, query) {
     try {
       if (!subCache.has(sub.id)) {
         const res = await fetch(sub.url, { credentials: 'same-origin' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw new Error("The server answered with an error.");
         subCache.set(sub.id, parseVtt(await res.text()));
       }
       cues = subCache.get(sub.id);
       startSubLoop();
     } catch (err) {
-      toast(`Couldn't load subtitles: ${err.message}`, { type: 'error' });
+      toast(failedToast("Couldn't load subtitles", err), { type: 'error' });
     }
   }
 
@@ -900,7 +903,7 @@ export async function render(el, params, query) {
     if (!subSavePending) return;
     subSavePending = false;
     if (!canDelay() || offlineMode) return; // a download keeps no server settings
-    await api.put(`/api/items/${item.id}/play-settings`, { subtitleDelay }, { keepalive: true }).catch((err) => toast(err.message, { type: 'error' }));
+    await api.put(`/api/items/${item.id}/play-settings`, { subtitleDelay }, { keepalive: true }).catch((err) => toast(failedToast("Couldn't save the subtitle delay", err), { type: 'error' }));
   }
 
   // ---- Chapters (v0.20) ----
@@ -1124,7 +1127,7 @@ export async function render(el, params, query) {
                     toast('Subtitles downloaded', { type: 'success' });
                     await selectSubtitle(got.subtitle);
                   } catch (err) {
-                    toast(err.message, { type: 'error' });
+                    toast(failedToast("Couldn't download the subtitles", err), { type: 'error' });
                     btn.disabled = false;
                   }
                 },
@@ -1137,7 +1140,7 @@ export async function render(el, params, query) {
         }
         results.querySelector('button')?.focus();
       } catch (err) {
-        clear(results).append(h('p', { class: 'menu-empty' }, err.message));
+        clear(results).append(h('p', { class: 'menu-empty' }, failedToast("Couldn't search for subtitles", err)));
       }
     };
     langInput.addEventListener('keydown', (e) => {
@@ -1345,7 +1348,7 @@ export async function render(el, params, query) {
     try {
       res = await api.post(`/api/live/channels/${id}/play`, { caps: detectCaps(), mediaLink: needsMediaLink(), quality: quality || undefined, replaces: session?.sessionId, behind });
     } catch (err) {
-      return showError(err.message);
+      return showError(whyText(err) || PLAY_FAILED);
     }
     if (destroyed || tvChannel?.id !== id) return api.post(`${sessionPath(res)}/stop`, {}).catch(() => {});
     applyLive(res, { retry: true });
@@ -1563,7 +1566,7 @@ export async function render(el, params, query) {
         video.load();
       }
     }
-    showError(err.message);
+    showError(whyText(err) || PLAY_FAILED);
   }
   /** A FairPlay stream that broke (a playlist or piece the provider stopped giving): start it again, like DASH. */
   function fairPlayBroke() {
@@ -1600,7 +1603,7 @@ export async function render(el, params, query) {
         },
       });
     } catch (err) {
-      if (!destroyed && session === res && err.message !== 'stopped') over(err.message);
+      if (!destroyed && session === res && err.message !== 'stopped') over(err.message); // message: playFairPlay rejects with the spec's sentences
       return;
     }
     if (destroyed || session !== res) return mine.close();
@@ -1988,7 +1991,7 @@ export async function render(el, params, query) {
           video.src = `${session.url}${session.url.includes('?') ? '&' : '?'}cast=${encodeURIComponent(token)}`;
           resume();
         } catch (err) {
-          toast(err.message, { type: 'error' });
+          toast(failedToast("Couldn't send this to AirPlay", err), { type: 'error' });
         }
       } else if (plainSrc) {
         video.src = plainSrc;
@@ -2012,7 +2015,7 @@ export async function render(el, params, query) {
             history.replaceState(null, '', `#/play/${item.id}?together=${r.code}&member=${encodeURIComponent(r.member)}`); // a reload rejoins
             showRoomCode(r.code);
           } catch (err) {
-            toast(err.message, { type: 'error' });
+            toast(failedToast("Couldn't start a room", err), { type: 'error' });
           }
         },
       },
@@ -2177,7 +2180,7 @@ export async function render(el, params, query) {
       video.src = res.url;
       video.play().catch(() => (bigPlay.hidden = false));
     } catch (err) {
-      showError(err.message);
+      showError(whyText(err) || PLAY_FAILED);
     }
   } else {
     // Resume from saved progress unless ?t= was given.

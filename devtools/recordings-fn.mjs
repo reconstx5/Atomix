@@ -147,7 +147,7 @@ if (LEGS.includes('rules')) {
   await page.waitForTimeout(600);
   const r = sent(page, 'PATCH', '/api/live/rules/901');
   check('rules: Keep saves { keep: 10 }', JSON.stringify(r?.body) === '{"keep":10}', JSON.stringify(liveRequests(page)));
-  check('rules: says Saved', (await said(page)).includes('Saved'), JSON.stringify(await said(page)));
+  check('rules: says the rule is saved', (await said(page)).some((t) => /^.+ saved$/.test(t)), JSON.stringify(await said(page)));
   await page.click('[data-key="new:901"]');
   await page.waitForTimeout(600);
   check('rules: New episodes only saves { newOnly: false }', liveRequests(page).some((x) => x.method === 'PATCH' && JSON.stringify(x.body) === '{"newOnly":false}'), JSON.stringify(liveRequests(page)));
@@ -175,8 +175,8 @@ if (LEGS.includes('kids')) {
 if (LEGS.includes('error')) {
   {
     const { browser, page, errors } = await start({ recordings: 'error' });
-    const t = await page.evaluate(() => ({ title: document.querySelector('main .recordings-view .empty-state h2')?.textContent, text: document.querySelector('main .recordings-view .empty-state p')?.textContent, head: document.querySelector('main .page-head h1')?.textContent }));
-    check("error: says Couldn't load the recordings, in the page", t.title === "Couldn't load the recordings" && t.text === 'Something went wrong on the server.' && t.head === 'Recordings', JSON.stringify(t));
+    const t = await page.evaluate(() => ({ title: document.querySelector('main .recordings-view .empty-state h2')?.textContent, text: document.querySelector('main .recordings-view .empty-state p')?.textContent, retry: [...document.querySelectorAll('main .recordings-view .empty-state button')].map((b) => b.textContent.trim()).join(), head: document.querySelector('main .page-head h1')?.textContent }));
+    check("error: says Couldn't load the recordings, in the page", t.title === "Couldn't load the recordings" && t.text === 'Something went wrong on the server. Trying again is safe.' && t.retry === 'Try again' && t.head === 'Recordings', JSON.stringify(t));
     check('error: no page errors', !errors.filter((e) => !/500/.test(e)).length, errors.join(' | '));
     await browser.close();
   }

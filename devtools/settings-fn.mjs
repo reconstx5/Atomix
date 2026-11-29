@@ -283,8 +283,8 @@ const json = (route, body, status = 200) => route.fulfill({ status, contentType:
 const ANSWERS = {
   null: [(route) => json(route, null), (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`],
   empty: [(route) => route.fulfill({ status: 200, contentType: 'application/json', body: '' }), (what) => `Atomix didn't get ${what} from the server. Try again in a moment.`],
-  500: [(route) => json(route, { error: 'The database is busy.' }, 500), () => 'The database is busy.'],
-  network: [(route) => route.abort('failed'), () => "Can't reach the Atomix server. Check it's still running, then try again."],
+  500: [(route) => json(route, { error: 'The database is busy.' }, 500), () => 'The database is busy. Trying again is safe.'],
+  network: [(route) => route.abort('failed'), () => "The server didn't answer. Check that Atomix is still running, then try again."],
 };
 /** Drop the "Failed to load resource" lines a case caused on purpose (from index `from` on); every other error stays. */
 const forgiveNoise = (s, from) => {
@@ -378,12 +378,12 @@ for (const theme of desktop('appearance')) {
     // Accent: a swatch, Theme default, a typed colour.
     const sw = ACCENT_SWATCHES[2];
     const swatch = page.getByRole('button', { name: sw.name, exact: true });
-    await saved(`the ${sw.name} swatch`, swatch, () => press(swatch), { accent: sw.hex }, 'Accent colour updated');
+    await saved(`the ${sw.name} swatch`, swatch, () => press(swatch), { accent: sw.hex }, 'Accent colour saved');
     const def = page.getByRole('button', { name: 'Theme default', exact: true });
     await saved('Theme default', def, () => press(def), { accent: null }, 'Accent colour: theme default');
     const hex = page.getByLabel('Custom…', { exact: true });
     await hex.fill('3A7BFF');
-    await saved('3A7BFF typed, then Enter', hex, () => hex.press('Enter'), { accent: '#3a7bff' }, 'Accent colour updated');
+    await saved('3A7BFF typed, then Enter', hex, () => hex.press('Enter'), { accent: '#3a7bff' }, 'Accent colour saved');
     await hex.fill('blue');
     const bad = await patchOf(page, () => hex.press('Enter'), 800);
     ok('a bad colour says "Enter a colour like #3a7bff." and sends nothing', !bad && (await page.getByText('Enter a colour like #3a7bff.', { exact: true }).first().isVisible()), JSON.stringify(bad));
@@ -438,7 +438,7 @@ for (const theme of desktop('menu')) {
       const body = await patchOf(page, () => press(loc, control === 'Pin' ? 'Space' : 'Enter'));
       ok(`${lib} ${control}${control === 'Pin' ? ` (${dir})` : ''} sends pinnedLibraries ${JSON.stringify(want)}`, body && isDeepStrictEqual(body.prefs, { pinnedLibraries: want }), JSON.stringify(body));
       pinned = want;
-      await toastSince(page, n, 'Menu updated');
+      await toastSince(page, n, 'Menu saved');
       const target = focusWant === 'Pin' ? row(lib).getByRole('switch') : row(lib).getByRole('button', { name: focusWant, exact: true });
       await sleep(150);
       ok(`${lib} ${control}: focus on ${lib}'s ${focusWant}`, await isFocused(target), await focusText(page));
@@ -514,7 +514,7 @@ for (const theme of desktop('profile')) {
     }, ['Revoked Symfonium on my phone']);
     await leftMidway('Make an app password', 'POST', '/me/app-passwords', async () => {
       await panel(page, 'Apps').getByLabel('Name', { exact: true }).fill('Left midway');
-      await press(page.getByRole('button', { name: 'Make password', exact: true }));
+      await press(page.getByRole('button', { name: 'Add an app password', exact: true }));
     }, []);
     await leftMidway('Approve a Quick Connect code', 'POST', '/quickconnect/approve', async () => {
       await page.getByLabel('Code', { exact: true }).fill('ABC123');
@@ -622,7 +622,7 @@ for (const theme of desktop('libraries')) {
     ok('Remove: the libraries are read again (the menus, then the tab)', libReads() >= reads + 2, `${libReads() - reads} reads`);
     ok('(new) Remove: focus on the panel\'s first action (Scan now)', await isFocused(films.getByRole('button', { name: 'Scan now', exact: true })), await focusText(page));
     // Delete: asked, then sent.
-    await films.getByRole('button', { name: 'Delete', exact: true }).click();
+    await films.getByRole('button', { name: 'Delete library', exact: true }).click();
     const ask = dialog(page, 'Delete Films?');
     ok('Delete asks "Delete Films?" first, and nothing is sent yet', (await ask.waitFor({ timeout: 4000 }).then(() => true, () => false)) && !sentOf(page, 'DELETE', /libraries/).length);
     await ask.getByRole('button', { name: 'Delete library', exact: true }).click();
@@ -630,11 +630,11 @@ for (const theme of desktop('libraries')) {
     await settle(page);
     // The made-up answers still list what was deleted; the focus goes where it would go had it gone (the next one).
     ok('(new) after Delete, focus on the next library\'s first action (TV: Scan now)', await isFocused(panel(page, 'TV').getByRole('button', { name: 'Scan now', exact: true })), await focusText(page));
-    await panel(page, 'Connected servers').locator('.server-row').first().getByRole('button', { name: 'Remove', exact: true }).click();
-    await dialog(page, 'Remove Lake house?').getByRole('button', { name: 'Remove server', exact: true }).click();
+    await panel(page, 'Connected servers').locator('.server-row').first().getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await dialog(page, 'Disconnect Lake house?').getByRole('button', { name: 'Disconnect', exact: true }).click();
     await until(page, () => !document.querySelector('dialog[open]'), null, 3000);
     await settle(page);
-    ok('Remove a server sends DELETE /api/servers/9401', sentOf(page, 'DELETE', /^\/api\/servers\/9401$/).length === 1);
+    ok('Disconnect a server sends DELETE /api/servers/9401', sentOf(page, 'DELETE', /^\/api\/servers\/9401$/).length === 1);
     ok('(new) after removing a server, focus on the next server\'s first action (Studio: Sign in again)', await isFocused(panel(page, 'Connected servers').getByRole('button', { name: 'Sign in again', exact: true })), await focusText(page));
     const rowOf = (name) => page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
     await rowOf('Rainy Sunday films').getByRole('button', { name: 'Delete', exact: true }).click();
@@ -704,7 +704,7 @@ for (const theme of desktop('users')) {
     await settle(page);
     // An edit saved, then the list read again fails (500, then null): the sentence as a toast, the rows stay, the focus
     // stays where the dialog left it, nothing in the console.
-    for (const [kind, answer, text] of [['500', (route) => json(route, { error: 'The database is busy.' }, 500), 'The database is busy.'], ['null', (route) => json(route, null), didntGet('the people')]]) {
+    for (const [kind, answer, text] of [['500', (route) => json(route, { error: 'The database is busy.' }, 500), "Couldn't load the people. The database is busy."], ['null', (route) => json(route, null), "Couldn't load the people. Try again in a moment."]]) {
       await load(page, '#/settings/users');
       const rowsBefore = await page.getByRole('table').getByRole('row').count();
       await rowAct(page, 'sam', 'Edit');
@@ -798,7 +798,7 @@ for (const theme of desktop('plugins')) {
     const r2 = s.requests.length;
     const e3 = s.errors.length;
     await press(sky, 'Space');
-    ok('a switch whose save fails says what went wrong ("The database is busy.")', await toastSince(page, n2, 'The database is busy.'));
+    ok(`a switch whose save fails says what failed, then why (Couldn't enable Night Sky Subtitles. The database is busy.)`, await toastSince(page, n2, "Couldn't enable Night Sky Subtitles. The database is busy."));
     await sleep(500);
     await settle(page);
     forgiveNoise(s, e3); // the 500 itself
@@ -819,7 +819,7 @@ for (const theme of desktop('plugins')) {
       const e0 = s.errors.length;
       await load(page, '#/settings/plugins');
       const drawn = await panel(page, /^Attic TV\b/).isVisible().catch(() => false);
-      const problem = (await mainText(page)).includes("Couldn't load this page");
+      const problem = (await mainText(page)).includes("Couldn't load the plugins");
       const live = await page.locator('main .plugin-live').count();
       forgiveNoise(s, e0); // the 500 or aborted request itself
       const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
@@ -852,10 +852,10 @@ for (const theme of desktop('server')) {
     ok('Find devices again asks with ?refresh=1 and lists the devices', await until(page, () => /Lounge TV/.test(document.querySelector('main').innerText) && !/Looking for devices…/.test(document.querySelector('main').innerText), null, 4000) && s.requests.slice(before).some((r) => r.path === '/api/cast/devices?refresh=1'));
     const n = await toastCount(page);
     await page.locator("xpath=//main//button[normalize-space(.)='Remove'][contains(.., 'Bedroom TV')]").click();
-    const ask = dialog(page, 'Remove Bedroom TV?');
+    const ask = dialog(page, 'Remove Bedroom TV from cast devices?');
     ok('Remove (a device added by address) asks first', await ask.waitFor({ timeout: 4000 }).then(() => true, () => false));
     await ask.getByRole('button', { name: 'Remove from cast devices', exact: true }).click();
-    ok('Remove sends DELETE /api/cast/devices/manual%3A10.0.0.41 and toasts "Removed"', (await toastSince(page, n, 'Removed')) && sentOf(page, 'DELETE', /^\/api\/cast\/devices\/manual(%3A|:)10\.0\.0\.41$/).length === 1, JSON.stringify(page.__sent.map((x) => x.path)));
+    ok('Remove sends DELETE /api/cast/devices/manual%3A10.0.0.41 and toasts "Bedroom TV removed from cast devices"', (await toastSince(page, n, 'Bedroom TV removed from cast devices')) && sentOf(page, 'DELETE', /^\/api\/cast\/devices\/manual(%3A|:)10\.0\.0\.41$/).length === 1, JSON.stringify(page.__sent.map((x) => x.path)));
     await settle(page);
     const n2 = await toastCount(page);
     await page.getByRole('button', { name: 'Test key', exact: true }).click();
@@ -884,12 +884,12 @@ for (const theme of desktop('server')) {
     const r0 = s.requests.length;
     const n3 = await toastCount(page);
     await page.getByRole('button', { name: 'Save settings', exact: true }).click();
-    const saved = await toastSince(page, n3, 'Saved');
+    const saved = await toastSince(page, n3, 'Server settings saved');
     await settle(page);
     const asked = s.requests.slice(r0).map((r) => `${r.method} ${r.path}`);
     const at = (x) => asked.indexOf(x);
     const brand = (await page.locator('.brand-name').first().textContent().catch(() => null))?.trim();
-    ok('a save toasts "Saved" and keeps what was typed; then GET /api/cast/devices, then GET /api/status, and the brand shows its server name',
+    ok('a save toasts "Server settings saved" and keeps what was typed; then GET /api/cast/devices, then GET /api/status, and the brand shows its server name',
       saved && (await login.inputValue()) === 'Typed before saving' && at('PUT /api/admin/settings') >= 0 && at('PUT /api/admin/settings') < at('GET /api/cast/devices') && at('GET /api/cast/devices') < at('GET /api/status') && brand === s.status.serverName,
       `${saved} "${await login.inputValue()}" ${asked.join(', ')} brand "${brand}"`);
     // Fields changed with no event (a password manager, autofill): the save sends what the fields show, as today's
@@ -903,7 +903,7 @@ for (const theme of desktop('server')) {
       await lyrics.evaluate((el) => { el.checked = !el.checked; });
       const r0 = page.__sent.length;
       await page.getByRole('button', { name: 'Save settings', exact: true }).click();
-      await until(page, () => window.__toasts.some((t) => t.includes('Saved')), null, 4000);
+      await until(page, () => window.__toasts.some((t) => t.includes('Server settings saved')), null, 4000);
       const sent = page.__sent.slice(r0).filter((x) => x.method === 'PUT' && x.path === '/api/admin/settings').at(-1)?.body;
       ok('fields changed with no event are sent as they show (Server name, Default quality, Online lyrics)', sent?.serverName === 'Filled with no event' && sent?.defaultQuality === '480' && sent?.onlineLyrics === !was, JSON.stringify(sent && { serverName: sent.serverName, defaultQuality: sent.defaultQuality, onlineLyrics: sent.onlineLyrics }));
       await settle(page);
@@ -914,10 +914,10 @@ for (const theme of desktop('server')) {
     const offPut = await override(page, '/api/admin/settings', (route) => json(route, { error: 'The database is busy.' }, 500), 'PUT');
     const n4 = await toastCount(page);
     await page.getByRole('button', { name: 'Save settings', exact: true }).click();
-    const failedSave = await toastSince(page, n4, 'The database is busy.');
+    const failedSave = await toastSince(page, n4, "Couldn't save server settings. The database is busy.");
     await sleep(500);
     forgiveNoise(s, e1);
-    ok('(new) a failed save toasts "The database is busy." and nothing in the console', failedSave && s.errors.length === e1, s.errors.slice(e1).map((e) => e.split('\n')[0]).join(' | '));
+    ok(`(new) a failed save toasts "Couldn't save server settings. The database is busy." and nothing in the console`, failedSave && s.errors.length === e1, s.errors.slice(e1).map((e) => e.split('\n')[0]).join(' | '));
     await offPut();
 
     // Web apps: Remove asks first, sends the DELETE and reads the list again; Edit → Save reads it again and puts focus
@@ -938,8 +938,8 @@ for (const theme of desktop('server')) {
     ok(wide ? 'Edit Router → Save sends PATCH /api/admin/web-apps/9601, reads the list again and focuses Edit Router' : '(new) Edit Router → Save sends PATCH /api/admin/web-apps/9601, reads the list again and focus stays on the row\'s "…"',
       sentOf(page, 'PATCH', /^\/api\/admin\/web-apps\/9601$/).length === 1 && s.requests.slice(w0).some((r) => r.method === 'GET' && r.path === '/api/admin/web-apps') && (await isFocused(routerFocus)),
       await focusText(page));
-    await rowAct(page, 'Router', 'Remove');
-    const removeApp = dialog(page, 'Remove Router?');
+    await rowAct(page, 'Router', 'Remove from Home');
+    const removeApp = dialog(page, 'Remove Router from Home?');
     ok('Remove (a web app) asks first', await removeApp.waitFor({ timeout: 4000 }).then(() => true, () => false));
     const w1 = s.requests.length;
     await removeApp.getByRole('button', { name: 'Remove from Home', exact: true }).click();
@@ -1052,7 +1052,7 @@ for (const theme of desktop('server')) {
 
     // The cards that load themselves shrug off a failed or odd answer: the form is drawn and nothing reaches the console.
     const odd = [
-      ['/api/cast/devices', '500', ANSWERS[500][0], 'The database is busy.'],
+      ['/api/cast/devices', '500', ANSWERS[500][0], "Couldn't look for cast devices. The database is busy."],
       ['/api/cast/devices', 'null', ANSWERS.null[0], null],
       ['/api/admin/https', 'null', ANSWERS.null[0], null],
       ['/api/admin/arr', 'null', ANSWERS.null[0], null],
@@ -1088,7 +1088,7 @@ for (const theme of desktop('live')) {
     await pre.fill('2');
     const off = await override(page, '/api/admin/settings', (route) => json(route, { error: 'That folder could not be made: X:\\Nowhere' }, 400), 'PUT');
     await save.click();
-    ok('a folder error is shown', await page.getByText('That folder could not be made: X:\\Nowhere', { exact: true }).waitFor({ timeout: 4000 }).then(() => true, () => false));
+    ok('a folder error is shown', await page.getByText("Couldn't save the recording settings. That folder could not be made: X:\\Nowhere.", { exact: true }).waitFor({ timeout: 4000 }).then(() => true, () => false));
     ok('… and focuses the folder field', await isFocused(folder), await focusText(page));
     await off();
     const n = await toastCount(page);
@@ -1267,7 +1267,7 @@ for (const theme of desktop('activity')) {
     let n = await toastCount(page);
     const eF = s.errors.length;
     await show().selectOption({ label: 'Scans' });
-    ok('a filter whose answer fails toasts what went wrong ("The database is busy.")', await toastSince(page, n, 'The database is busy.'));
+    ok('a filter whose answer fails toasts what went wrong ("Couldn\'t load the activity. The database is busy.")', await toastSince(page, n, "Couldn't load the activity. The database is busy."));
     await settle(page);
     forgiveNoise(s, eF); // the 500 itself
     ok('… and the rows shown stay (50)', (await rows()) === 50, String(await rows()));
@@ -1279,7 +1279,7 @@ for (const theme of desktop('activity')) {
     n = await toastCount(page);
     const e0 = s.errors.length;
     await page.getByRole('button', { name: 'Load more', exact: true }).click();
-    ok('(new) a next page that is not one toasts "Atomix didn\'t get the activity from the server. Try again in a moment."', await toastSince(page, n, didntGet('the activity')));
+    ok('(new) a next page that is not one toasts "Couldn\'t load the activity. Try again in a moment."', await toastSince(page, n, "Couldn't load the activity. Try again in a moment."));
     await settle(page);
     const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
     ok('(new) … the rows shown stay (50), no console error', (await rows()) === 50 && !errs.length, `${await rows()} ${errs.slice(0, 2).join(' | ')}`);
@@ -1402,7 +1402,7 @@ for (const theme of desktop('fail')) {
       ...SHAPES,
     ];
     for (const [tab, path, kind, answer, text] of cases) {
-      const name = `(new) ${tab} answered ${kind}: the tab bar stays, "${text}", Try again, no console error`;
+      const name = `(new) ${tab} answered ${kind}: the tab bar stays, "Couldn't load …" over "${text}", Try again, no console error`;
       try {
         await load(page, '#/settings/profile');
         s.errors.length = 0;
@@ -1411,7 +1411,7 @@ for (const theme of desktop('fail')) {
         await until(page, (text) => (document.querySelector('main')?.innerText || '').includes(text) || [...document.querySelectorAll('main button')].some((b) => b.textContent.trim() === 'Try again'), text, 3000);
         await settle(page, 200, 2000);
         const bar = (await tabBar(page).count()) === 1;
-        const said = (await mainText(page)).includes(text);
+        const said = (await mainText(page)).includes(text) && (await mainText(page)).includes("Couldn't load ") && !(await mainText(page)).includes("Couldn't load this page");
         const retry = await page.locator('main').getByRole('button', { name: 'Try again', exact: true }).isVisible().catch(() => false);
         const errs = s.errors.filter((e) => !NETWORK_NOISE.test(e)).map((e) => e.split('\n')[0]);
         ok(name, bar && said && retry && !errs.length, `tab bar ${bar}, sentence ${said}, Try again ${retry}, errors: ${errs.slice(0, 2).join(' | ') || 'none'}`);
@@ -1421,9 +1421,9 @@ for (const theme of desktop('fail')) {
       }
     }
     // A network failure is said after 400 ms, as the router waits for its own pages: a page being reloaded or closed
-    // mid-load (its requests fail as it goes) never flashes "Can't reach the Atomix server" on its way out.
+    // mid-load (its requests fail as it goes) never flashes "The server didn't answer" on its way out.
     {
-      const name = '(new) a tab whose request fails on the network says "Can\'t reach the Atomix server…" only after about 400 ms';
+      const name = '(new) a tab whose request fails on the network says "The server didn\'t answer…" only after about 400 ms';
       try {
         await load(page, '#/settings/profile');
         let fail;
@@ -1439,7 +1439,7 @@ for (const theme of desktop('fail')) {
         let after = null;
         for (let t = 0; t < 40 && after === null; t++) {
           await sleep(25);
-          if ((await mainText(page)).includes("Can't reach the Atomix server")) after = Date.now() - t0;
+          if ((await mainText(page)).includes("The server didn't answer")) after = Date.now() - t0;
         }
         // The page waits 400 ms; measured from Node it reads 360-410 ms. Anything under 250 ms means it did not wait
         // (without the wait it said it in about 30 ms).

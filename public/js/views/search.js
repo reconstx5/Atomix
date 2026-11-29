@@ -1,16 +1,18 @@
 // Search across every library. Orbit (v0.24) adds recent searches, genre and library tiles before typing, and
 // suggestions from the first letter. v0.26: a Preact screen.
 import { html, useState, useRef, useLayoutEffect, useAppState } from '../ui.js';
-import { Icon, Button, EmptyState, Spinner } from '../ui/basics.js';
+import { Icon, Button, EmptyState, Spinner, couldnt } from '../ui/basics.js';
 import { Grid } from '../ui/cards.js';
 import { api, qs } from '../api.js';
-import { browseTarget, cardItems } from '../components.js';
+import { browseTarget, cardItems, announce } from '../components.js';
 import { setTitle, canAdmin, liveAllowed, isOrbit, state as appState } from '../app.js';
 import { orbitLibraryIcon } from '../orbit-rules.js';
 import { search as liveSearch, onTvHere, clockTime, playChannel, channelLabel } from '../live.js';
 import { TrackList } from '../ui/music.js';
 import { followFocus } from '../backdrop.js';
 import { followFocus as followBackdrop } from '../focus-backdrop.js';
+import { wordShort } from '../word-rules.js';
+import { couldntProps } from '../toast-text.js';
 
 export async function load() {
   setTitle('Search');
@@ -41,8 +43,9 @@ function OnTv({ tv }) {
   </section>`;
 }
 
-function Results({ found, libraries }) {
+function Results({ found, libraries, retry }) {
   if (!found) return null;
+  if (found.error) return html`<${EmptyState} ...${couldnt('your results', found.error, { retry })} />`;
   if (found.short) return found.orbit ? null : html`<p class="muted center">Type at least two letters.</p>`;
   if (found.loading) return html`<${Spinner} label="Searching your libraries" />`;
   const { q, data, tv } = found;
@@ -78,7 +81,7 @@ function Discover({ data, hidden, libraries, onRecent, onRemove, onClear, secRef
             ${recent.map(
               (r) => html`<li key=${r.id}>
                 <a class="search-recent-link" href=${`#/search${qs({ q: r.query })}`} onClick=${(e) => (e.preventDefault(), onRecent(r.query))}><${Icon} name="clock" size=${22} /><span>${r.query}</span></a>
-                <button type="button" class="btn btn-ghost btn-icon search-recent-remove" aria-label=${`Remove ${r.query}`} title="Remove" onClick=${() => onRemove(r)}><${Icon} name="close" size=${20} /></button>
+                <button type="button" class="btn btn-ghost btn-icon search-recent-remove" aria-label=${`Remove ${r.query}`} title=${wordShort('removeRecentSearch')} onClick=${() => onRemove(r)}><${Icon} name="close" size=${20} /></button>
               </li>`,
             )}
           </ul>`
@@ -111,6 +114,15 @@ export function Screen({ query }) {
   const suggestAt = useRef(-1); // the suggestion the remote was on before a redraw
   current.current = text;
 
+  // Try again: the search again, then focus on its first result (or the block's own button if it fails again).
+  async function retry() {
+    await run();
+    for (let i = 0; i < 20 && !results.current?.querySelector('a[href], button, h2'); i++) await new Promise((r) => setTimeout(r, 50)); // until the answer is drawn
+    const first = results.current?.querySelector('a[href], button, h2');
+    if (first && !first.matches('a, button')) first.tabIndex = -1; // a heading takes focus only when it has a tabindex
+    first?.focus();
+  }
+
   async function run() {
     const q = current.current.trim();
     history.replaceState(null, '', `#/search${qs({ q })}`);
@@ -123,7 +135,16 @@ export function Screen({ query }) {
     }
     setFound({ loading: true });
     // Live TV's matches ride along (channels by name, programmes in the next 24 h), only for viewers who have it.
-    const [data, tv] = await Promise.all([api.get(`/api/search${qs({ q })}`), liveAllowed() ? liveSearch(q).then(onTvHere).catch(() => null) : null]);
+    let data, tv;
+    try {
+      [data, tv] = await Promise.all([api.get(`/api/search${qs({ q })}`), liveAllowed() ? liveSearch(q).then(onTvHere).catch(() => null) : null]);
+    } catch (err) {
+      if (left.current || my !== token.current) return;
+      setFound({ error: err }); // M17: a failed search says so (it used to spin on); Try again runs the search again (run)
+      const said = couldntProps('your results', err);
+      announce(`${said.title}. ${said.text}`, { assertive: true }); // the words of the block; announce() speaks a repeated failure again
+      return;
+    }
     if (left.current || my !== token.current) return;
     const tvCount = tv ? tv.channels.length + tv.programmes.length : 0;
     const sections = SECTIONS.map(([t, key]) => [t, data[key] || []]).filter(([, items]) => items.length);
@@ -266,5 +287,5 @@ export function Screen({ query }) {
     ${suggestions}
     ${orbit ? html`<${Discover} secRef=${discoverEl} data=${discover} hidden=${ranQ.length > 0} libraries=${libraries} onRecent=${pickRecent} onRemove=${removeRecent} onClear=${clearRecent} />` : null}
     <p class="search-summary visually-hidden" aria-live="polite">${summary}</p>
-    <div ref=${results} class="search-results" onClickCapture=${(e) => e.target.closest('a[href], button') && remember()}><${Results} found=${found} libraries=${libraries} /></div>`;
+    <div ref=${results} class="search-results" onClickCapture=${(e) => e.target.closest('a[href], button') && remember()}><${Results} found=${found} libraries=${libraries} retry=${retry} /></div>`;
 }

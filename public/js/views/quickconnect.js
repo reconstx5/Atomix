@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { h, logoMark } from '../dom.js';
 import { button } from '../components.js';
 import { onSignedIn, setTitle } from '../app.js';
+import { failedToast } from '../toast-text.js';
 
 const POLL_MS = 2000;
 
@@ -34,7 +35,7 @@ export function renderQuickConnect(el, { serverName = 'Atomix', onBack }) {
       error.hidden = true;
       tick();
     } catch (err) {
-      error.textContent = err.message;
+      error.textContent = failedToast("Couldn't get a code", err);
       error.hidden = false;
       poll = null;
       failures++;

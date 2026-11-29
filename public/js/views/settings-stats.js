@@ -4,7 +4,7 @@ import { html, useState, useRef, useEffect } from '../ui.js';
 import { useRovingRadios } from '../ui/forms.js';
 import { api } from '../api.js';
 import { statsAnswer, householdStatsAnswer } from '../settings-rules.js';
-import { Spinner } from '../ui/basics.js';
+import { Spinner, EmptyNote, couldnt } from '../ui/basics.js';
 import { useLatest } from './settings-save.js';
 
 const RANGES = [['week', 'This week'], ['month', 'This month'], ['year', 'This year']];
@@ -29,10 +29,19 @@ export function StatsCard() {
     api
       .get(`/api/me/stats?range=${r}&tz=${new Date().getTimezoneOffset()}&zone=${encodeURIComponent(zone)}`)
       .then((stats) => current() && statsAnswer(stats) && setShown({ range: r, stats }))
-      .catch((err) => current() && setShown({ error: err.message }));
+      .catch((err) => current() && setShown({ error: err, range: r }));
   }
   useEffect(() => load('week'), []);
+  // After Try again brings the stats back, focus goes to the range control (the button it pressed has gone).
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (refocus.current && shown && !shown.error) {
+      refocus.current = false;
+      group.current?.querySelector('[aria-checked=true]')?.focus();
+    }
+  }, [shown]);
   const pick = (v) => {
+    refocus.current = false;
     setRange(v);
     load(v);
   };
@@ -41,7 +50,7 @@ export function StatsCard() {
     <div role="radiogroup" class="smart-media" aria-label="Stats for" ref=${group}>
       ${RANGES.map(([v, label]) => html`<button key=${v} type="button" role="radio" class="chip-radio" aria-checked=${String(v === range)} data-v=${v} onClick=${() => pick(v)}>${label}</button>`)}
     </div>
-    <div class="stack">${shown?.error ? html`<p class="form-error">${shown.error}</p>` : shown ? html`<${Stats} range=${shown.range} s=${shown.stats} />` : null}</div>
+    <div class="stack">${shown?.error ? html`<${EmptyNote} ...${couldnt('your stats', shown.error, { retry: () => ((refocus.current = true), load(shown.range)) })} />` : shown ? html`<${Stats} range=${shown.range} s=${shown.stats} />` : null}</div>
   </section>`;
 }
 
@@ -91,19 +100,30 @@ function Stats({ range, s }) {
 export function HouseholdStats() {
   const [shown, setShown] = useState(null); // { rows } or { error }
   const ask = useLatest();
-  useEffect(() => {
+  function load() {
     const current = ask();
+    setShown(null); // the spinner, while Try again waits
     api
       .get('/api/admin/stats')
       .then((rows) => current() && householdStatsAnswer(rows) && setShown({ rows }))
-      .catch((err) => current() && setShown({ error: err.message }));
-  }, []);
+      .catch((err) => current() && setShown({ error: err }));
+  }
+  useEffect(() => load(), []);
+  // After Try again brings the table back, focus goes to the card's heading (the button it pressed has gone).
+  const refocus = useRef(false);
+  const head = useRef(null);
+  useEffect(() => {
+    if (refocus.current && shown && !shown.error) {
+      refocus.current = false;
+      head.current?.focus();
+    }
+  }, [shown]);
   return html`<section class="panel household">
-    <h2>Household</h2>
+    <h2 ref=${head} tabindex="-1">Household</h2>
     <p class="muted">Hours watched and listened by each profile.</p>
     <div class="table-wrap">
       ${shown?.error
-        ? html`<p class="form-error">${shown.error}</p>`
+        ? html`<${EmptyNote} ...${couldnt('the household stats', shown.error, { retry: () => ((refocus.current = true), load()) })} />`
         : shown
         ? html`<table class="table">
             <thead><tr>${['Profile', 'This week', 'This month', 'This year'].map((t) => html`<th scope="col">${t}</th>`)}</tr></thead>

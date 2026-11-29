@@ -7,6 +7,7 @@ import { listCard } from './lists.js';
 import { unplayableHere, liveTarget } from './dash/playable.js';
 import { sizedAttrs } from './sized.js';
 import { cardInfoLine, cardLabel, cardTint } from './card-motion-rules.js';
+import { submitErrorText, failedFromTitle } from './toast-text.js';
 
 // ---- Artwork ----
 /** True on Orbit: it asks for artwork at the size shown (v0.24); the older themes keep the originals. */
@@ -500,6 +501,11 @@ export function emptyState({ title, text, action, icon: iconName = 'film', level
   return h('div', { class: 'empty-state' }, h('div', { class: 'empty-icon' }, icon(iconName, { size: 40 })), h(`h${level}`, {}, title), text ? h('p', {}, text) : null, action ? h('div', { class: 'actions' }, action) : null);
 }
 
+/** The same words (C5) where the empty state is a line in a panel or a list, not a block of its own. */
+export function emptyNote({ title, text, action }) {
+  return h('div', { class: 'empty-note' }, h('strong', {}, title), text ? h('span', { class: 'muted' }, text) : null, action ? h('div', { class: 'actions' }, action) : null);
+}
+
 export const LOADER = `<svg viewBox="0 0 32 32" width="44" height="44" fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
   <g class="n1"><path d="${MARK.orbits[1]}" fill="none" stroke-width="1.7"/><circle cx="${MARK.electron.cx}" cy="${MARK.electron.cy}" r="${MARK.electron.r}" stroke="none"/></g>
   <path class="n2" d="${MARK.orbits[0]}" fill="none" stroke-width="1.7"/>
@@ -641,8 +647,10 @@ let dialogCount = 0;
 /**
  * openDialog({ title, body, actions: [{ label, value, variant }] }) → Promise<returnValue>
  * `body` may be a node or a function receiving the dialog element.
+ * `onSubmit` throwing shows its error under the fields: "<failed>. <why>" for the server's answer (`failed`: "Couldn't …"; by default the
+ * title's own words, "Add a device" → "Couldn't add a device"), a sentence the page threw itself as it is.
  */
-export function openDialog({ title, body, actions = [{ label: 'Close', value: 'close' }], wide = false, onSubmit }) {
+export function openDialog({ title, body, actions = [{ label: 'Close', value: 'close' }], wide = false, onSubmit, failed }) {
   return new Promise((resolve) => {
     const form = h('form', { method: 'dialog', class: 'dialog-form' });
     const formError = h('p', { class: 'form-error', role: 'alert', hidden: true });
@@ -671,7 +679,7 @@ export function openDialog({ title, body, actions = [{ label: 'Close', value: 'c
           if (ok !== false) dialog.close(value);
         } catch (err) {
           // In the dialog itself: a toast would sit under the modal's backdrop, dimmed and out of reach.
-          formError.textContent = err.message;
+          formError.textContent = submitErrorText(err, failed || failedFromTitle(title));
           formError.hidden = false;
         }
       }

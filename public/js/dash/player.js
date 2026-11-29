@@ -38,7 +38,7 @@ const SENTENCES = new Set([UNREADABLE, WONT_PLAY, NO_WIDEVINE, REFUSED, NOT_ANSW
 
 /** What the person is told for an error: one of the spec's sentences, never a browser's own message. */
 export function sentenceOf(err) {
-  const text = typeof err === 'string' ? err : err?.sentence || err?.message;
+  const text = typeof err === 'string' ? err : err?.sentence || err?.message; // message: only a sentence from SENTENCES is ever shown
   return SENTENCES.has(text) ? text : UNREADABLE;
 }
 

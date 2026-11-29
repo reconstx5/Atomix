@@ -4,6 +4,7 @@
 import { html, h, useRef, useLayoutEffect } from '../ui.js';
 import { PATHS } from '../dom.js';
 import { openSheet, LOADER, buttonClass, blockPress } from '../components.js';
+import { couldntProps, canRetry } from '../toast-text.js';
 
 // h() leaves out null/false and writes true as an empty attribute; Preact would write "true" for data-/aria- ones.
 const attr = (v) => (v === true ? '' : v === false || v == null ? null : v);
@@ -54,6 +55,22 @@ export function EmptyState({ title, text, action, icon = 'film', level = 2 }) {
     ${text ? html`<p>${text}</p>` : null}
     ${action ? html`<div class="actions">${action}</div>` : null}
   </div>`;
+}
+
+/**
+ * couldnt(thing, err, { retry, text }): the C5 props of a block whose content failed to load (M17), for EmptyState / emptyState / EmptyNote:
+ * { title: "Couldn't load <thing>", text } (the text: toast-text.js's couldntText), and a "Try again" Button that calls `retry` when it is
+ * given and trying again can work (no answer, a 5xx). `text` replaces the derived text (Settings' own loadProblem sentence).
+ */
+export function couldnt(thing, err, { retry, text } = {}) {
+  const props = couldntProps(thing, err, text);
+  if (retry && canRetry(err)) props.action = html`<${Button} label="Try again" variant="primary" onClick=${retry} />`;
+  return props;
+}
+
+/** emptyNote({ title, text, action }): the C5 words where the empty state is a line in a panel or a list, not a block of its own. */
+export function EmptyNote({ title, text, action, class: extra }) {
+  return html`<div class=${extra ? `empty-note ${extra}` : 'empty-note'}><strong>${title}</strong>${text ? html`<span class="muted">${text}</span>` : null}${action ? html`<div class="actions">${action}</div>` : null}</div>`;
 }
 
 /** moreButton(title, items): a round "…" that opens the items in a sheet. */

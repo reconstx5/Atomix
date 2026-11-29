@@ -11,6 +11,7 @@ import { markPlaying as gatePlaying } from './gate.js';
 import { art, toast, openSheet, sliderText, percentSlider } from './components.js';
 import { VOLUME_KEY, musicKey } from './storage.js';
 import { partAt, bookTime, chapterAt, leftText, fadeVolume, SPEEDS, FADE_MS } from './spoken-time.js';
+import { failedToast } from './toast-text.js';
 
 const PING_EVERY = 30000; // the server drops sessions it hasn't heard from in 2 minutes
 const SAVE_EVERY = 5000;
@@ -465,7 +466,7 @@ async function load(start = 0, { autoplay = true, forceTranscode = false } = {})
     switching = false;
     setBusy(false);
     updateState();
-    skipAfterError(`Can't play “${track.title}”: ${err.message}`);
+    skipAfterError(failedToast(`Couldn't play “${track.title}”`, err));
     return;
   }
   if (token !== loadToken) {

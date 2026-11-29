@@ -12,6 +12,8 @@ import { toast, confirmDialog, TOASTS } from '../components.js';
 import { asLibraries, asCollections, libraryCaption, serverState, serverLine, serverGone, LIBRARY_ICON, focusAfterRemove } from '../settings-rules.js';
 import { libraryDialog, connectServerDialog, chooseLibrariesDialog, reconnectDialog, renameCollection, collectionDialog } from './settings-dialogs.js';
 import { refreshLibraries } from '../app.js';
+import { wordLabel, wordShort, wordTitle } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 export async function loadTab() {
   const [libs, servers] = await Promise.all([api.get('/api/libraries'), api.get('/api/servers')]);
@@ -55,10 +57,10 @@ export function Tab({ data: { libs, servers, cols }, reload }) {
     reload,
     refreshed,
     removeServer: (s) =>
-      remove('server', servers, s, [`Remove ${s.name}?`, 'Its libraries leave Atomix, with everyone’s watch history for them. Nothing changes on that server.', 'Remove server'], `/api/servers/${s.id}`, refreshed),
+      remove('server', servers, s, [wordTitle('disconnectServer', s.name), 'Its libraries leave Atomix, with everyone’s watch history for them. Nothing changes on that server.', wordLabel('disconnectServer')], `/api/servers/${s.id}`, refreshed),
     removeLibrary: (lib) =>
-      remove('library', libs, lib, [`Delete ${lib.name}?`, 'This removes it from Atomix (and everyone’s watch history for it). Your files are not touched.', 'Delete library'], `/api/libraries/${lib.id}`, refreshed),
-    removeCollection: (c) => remove('collection', cols, c, ['Delete this collection?', `“${c.name}” goes; the films stay.`, 'Delete collection'], `/api/collections/${c.id}`, reload),
+      remove('library', libs, lib, [wordTitle('deleteLibrary', lib.name), 'This removes it from Atomix (and everyone’s watch history for it). Your files stay where they are.', wordLabel('deleteLibrary')], `/api/libraries/${lib.id}`, refreshed),
+    removeCollection: (c) => remove('collection', cols, c, [wordTitle('deleteCollection'), `“${c.name}” goes; the films stay.`, wordLabel('deleteCollection')], `/api/collections/${c.id}`, reload),
   };
   const gone = new Set(servers.flatMap((s) => s.libraries.filter((l) => l.gone).map((l) => l.id)));
   return [
@@ -100,7 +102,7 @@ function ServersPanel({ servers, listRef, actions: { ok, refreshed, removeServer
                   ? html`<${Button} label="Sign in again" icon="lock" variant="primary" onClick=${() => ok(() => reconnectDialog(s))} />`
                   : html`<${Button} label="Sync now" icon="refresh" onClick=${async () => (await api.post(`/api/servers/${s.id}/sync`, {}), toast(`Syncing ${s.name}…`))} />`}
                 <${Button} label="Libraries…" icon="grid" variant="ghost" onClick=${() => ok(() => chooseLibrariesDialog(s), refreshed)} />
-                <${Button} label="Remove" icon="trash" variant="danger" onClick=${() => removeServer(s)} />
+                <${Button} label=${wordLabel('disconnectServer')} icon="trash" variant="danger" onClick=${() => removeServer(s)} />
               </div>
             </div>`;
           })}
@@ -110,7 +112,7 @@ function ServersPanel({ servers, listRef, actions: { ok, refreshed, removeServer
 }
 
 /**
- * A library's panel. "Remove missing titles" counts them first, then asks inside the panel with the focus on Remove;
+ * A library's panel. "Remove missing titles" clears the catalogue entries whose files are already gone (nothing on disk is touched); it counts them first, then asks inside the panel with the focus on Remove;
  * Cancel (or the removal) puts the focus back on the panel's first action.
  */
 function LibraryPanel({ lib, gone, panels, actions: { ok, refreshed, removeLibrary } }) {
@@ -135,7 +137,7 @@ function LibraryPanel({ lib, gone, panels, actions: { ok, refreshed, removeLibra
     if (open.current) return;
     const r = await api.post(`/api/admin/libraries/${lib.id}/remove-missing`, { dryRun: true });
     if (!r || typeof r !== 'object') return; // not an answer that says how many: nothing to ask
-    if (!r.count) return toast('No missing titles in this library');
+    if (!r.count) return toast('Nothing missing. Every title in this library still has its file.'); // M11
     if (open.current) return;
     open.current = true;
     move.current = 'remove';
@@ -148,7 +150,7 @@ function LibraryPanel({ lib, gone, panels, actions: { ok, refreshed, removeLibra
   };
   async function removeThem(e) {
     e.currentTarget.disabled = true;
-    const r = await api.post(`/api/admin/libraries/${lib.id}/remove-missing`, {}).catch((err) => (toast(err.message, { type: 'error' }), null));
+    const r = await api.post(`/api/admin/libraries/${lib.id}/remove-missing`, {}).catch((err) => (toast(failedToast("Couldn't remove the missing titles", err), { type: 'error' }), null));
     close();
     if (r) {
       toast(r.removed === 1 ? 'Removed 1 title' : `Removed ${r.removed} titles`);
@@ -168,14 +170,14 @@ function LibraryPanel({ lib, gone, panels, actions: { ok, refreshed, removeLibra
         onClick=${async () => (await api.post(`/api/libraries/${lib.id}/scan`, {}), remote ? TOASTS.syncStarted() : TOASTS.scanStarted())}
       />
       <${Button} label="Edit" icon="edit" variant="ghost" onClick=${() => ok(() => libraryDialog(lib), refreshed)} />
-      ${remote ? null : html`<${MoreButton} title=${lib.name} items=${[{ label: 'Remove missing titles', icon: 'trash', onSelect: removeMissing }]} />`}
-      ${remote ? null : html`<${Button} label="Delete" icon="trash" variant="danger" onClick=${() => removeLibrary(lib)} />`}
+      ${remote ? null : html`<${MoreButton} title=${lib.name} items=${[{ label: wordLabel('removeMissingTitles'), icon: 'trash', onSelect: removeMissing }]} />`}
+      ${remote ? null : html`<${Button} label=${wordLabel('deleteLibrary')} icon="trash" variant="danger" onClick=${() => removeLibrary(lib)} />`}
     </div>
     ${ask
-      ? html`<div class="library-confirm" role="group" aria-label="Remove missing titles">
+      ? html`<div class="library-confirm" role="group" aria-label=${wordLabel('removeMissingTitles')}>
           <p>${ask.count === 1 ? 'Remove 1 title whose file is gone?' : `Remove ${ask.count} titles whose files are gone?`}</p>
           <div class="actions">
-            <${Button} label="Remove" variant="danger" onClick=${removeThem} />
+            <${Button} label=${wordShort('removeMissingTitles')} variant="danger" onClick=${removeThem} />
             <${Button} label="Cancel" variant="ghost" onClick=${close} />
           </div>
         </div>`
@@ -183,7 +185,7 @@ function LibraryPanel({ lib, gone, panels, actions: { ok, refreshed, removeLibra
   </section>`;
 }
 
-/** Collections: TMDB film series (Rename, Hide or Show) and hand-made ones (Edit, Rename, Delete), and "New collection". */
+/** Collections: TMDB film series (Rename, Hide or Show) and hand-made ones (Edit, Rename, Delete), and "Add a collection". */
 function CollectionsPanel({ cols, bodyRef, actions: { ok, reload, removeCollection } }) {
   async function hide(c) {
     await api.patch(`/api/collections/${c.id}`, { hidden: !c.hidden });
@@ -195,7 +197,7 @@ function CollectionsPanel({ cols, bodyRef, actions: { ok, reload, removeCollecti
         <h2>Collections</h2>
         <p class="muted">Film series come from TMDB as your films are matched. Make your own from films and shows.</p>
       </div>
-      <${Button} label="New collection" icon="plus" variant="primary" onClick=${() => ok(() => collectionDialog(null))} />
+      <${Button} label="Add a collection" icon="plus" variant="primary" onClick=${() => ok(() => collectionDialog(null))} />
     </div>
     ${cols.length
       ? html`<div class="table-scroll">
@@ -211,7 +213,7 @@ function CollectionsPanel({ cols, bodyRef, actions: { ok, reload, removeCollecti
                     ${c.manual ? html`<${Button} label="Edit" icon="edit" variant="ghost" onClick=${() => ok(() => collectionDialog(c))} />` : null}
                     <${Button} label="Rename" icon="edit" variant="ghost" onClick=${() => ok(() => renameCollection(c))} />
                     ${c.manual
-                      ? html`<${Button} label="Delete" icon="trash" variant="ghost" onClick=${() => removeCollection(c)} />`
+                      ? html`<${Button} label=${wordShort('deleteCollection')} icon="trash" variant="ghost" onClick=${() => removeCollection(c)} />`
                       : html`<${Button} label=${c.hidden ? 'Show' : 'Hide'} icon=${c.hidden ? 'eye' : 'eyeOff'} variant="ghost" onClick=${() => hide(c)} />`}
                   </td>
                 </tr>`,
@@ -219,6 +221,7 @@ function CollectionsPanel({ cols, bodyRef, actions: { ok, reload, removeCollecti
             </tbody>
           </table>
         </div>`
-      : html`<${EmptyState} title="No collections yet" icon="list" level=${3} />`}
+      : // M10: its action is the "Add a collection" button in this panel's head.
+        html`<${EmptyState} title="No collections yet" text="Collections group titles across a library, by hand or from TMDB." icon="list" level=${3} />`}
   </section>`;
 }

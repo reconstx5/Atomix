@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { h, icon } from './dom.js';
 import { toast, rovingRadios, openDialog } from './components.js';
+import { failedToast } from './toast-text.js';
 
 const NEVER_PLACED_MS = 5000; // a control not on the page this long after it was made never will be
 const RATEABLE = new Set(['track', 'album', 'artist', 'movie', 'show']);
@@ -49,7 +50,7 @@ export function ratingControl(item, { compact = false, onChange } = {}) {
       ratingEvents.dispatchEvent(new CustomEvent('change', { detail: { id: item.id, stars: saved.stars ?? null, favourite: Boolean(saved.favourite) } }));
     } catch (err) {
       Object.assign(state, before);
-      toast(err.message, { type: 'error' });
+      toast(failedToast("Couldn't save your rating", err), { type: 'error' });
     } finally {
       busy = false;
       paint();

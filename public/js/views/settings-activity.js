@@ -6,7 +6,7 @@ import { Button } from '../ui/basics.js';
 import { Field, Select } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
-import { asActivityPage, profileChoices, LoadProblem, loadProblem, WHAT } from '../settings-rules.js';
+import { asActivityPage, profileChoices, loadFailedToast, WHAT } from '../settings-rules.js';
 import { useLatest } from './settings-save.js';
 
 const TYPES = [
@@ -57,7 +57,7 @@ export function Tab({ data: { profiles, page } }) {
       next = asActivityPage(await api.get(`/api/admin/activity?${q}`));
     } catch (err) {
       if (filtering.current === current) filtering.current = null;
-      if (current()) toast(err instanceof LoadProblem ? loadProblem(err, WHAT.activity) : err.message, { type: 'error' });
+      if (current()) toast(loadFailedToast(err, WHAT.activity), { type: 'error' });
       return;
     }
     if (filtering.current === current) filtering.current = null;

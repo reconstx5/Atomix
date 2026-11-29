@@ -2,7 +2,7 @@
 // row of wide cards, the story under it following the remote. Same elements as the older page.
 import { api } from '../api.js';
 import { html, useState, useRef, useLayoutEffect } from '../ui.js';
-import { Button, Icon, Spinner } from '../ui/basics.js';
+import { Button, EmptyNote, Icon, Spinner } from '../ui/basics.js';
 import { Art } from '../ui/cards.js';
 import { episodeCaption, cardState } from '../components.js';
 import { isOrbit } from '../app.js';
@@ -67,9 +67,12 @@ const Progress = ({ ep }) => {
 };
 const playLabel = (ep) => `Play episode ${ep.episode}: ${ep.title}${cardState(ep)}`;
 
+/** M02: a season with no episodes. The title page offers no scan (it is in Settings → Libraries), so no action. */
+const NoEpisodes = () => html`<${EmptyNote} title="No episodes yet" text="Atomix hasn't found episode files for this show. Check the show's folder, then scan the library." />`;
+
 /** The classic layouts: a season's episodes as a list (picture, number and title, date and length, story). */
 export function EpisodeList({ episodes }) {
-  if (!episodes.length) return html`<p class="muted">No episodes found.</p>`;
+  if (!episodes.length) return html`<${NoEpisodes} />`;
   return html`<ol class="episodes" role="list">${episodes.map((ep) => {
     const bits = [ep.airDate ? new Date(ep.airDate).toLocaleDateString() : null, episodeCaption(ep)].filter(Boolean);
     return html`<li key=${ep.id} class=${`episode${ep.progress?.watched ? ' is-watched' : ''}`}>
@@ -115,7 +118,7 @@ export function EpisodeRow({ episodes }) {
     frame = requestAnimationFrame(reveal);
     return () => cancelAnimationFrame(frame);
   }, []);
-  if (!episodes.length) return html`<p class="muted">No episodes found.</p>`;
+  if (!episodes.length) return html`<${NoEpisodes} />`;
   return html`<div class="episode-browser">
     <div class="row-scroller row-landscape episode-row" ref=${cards}>
       ${episodes.map((ep) => {

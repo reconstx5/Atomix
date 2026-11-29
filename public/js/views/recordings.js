@@ -3,12 +3,14 @@
 // named by the profile that scheduled it. Kids profiles can't record and see only that sentence.
 // v0.30: a Preact screen (rules in recordings-rules.js).
 import { html, useState, useRef, useLayoutEffect } from '../ui.js';
-import { Button, EmptyState, Icon } from '../ui/basics.js';
+import { Button, EmptyNote, EmptyState, Icon, couldnt } from '../ui/basics.js';
 import { RecDot } from '../ui/live.js';
 import { toast, announce } from '../components.js';
-import { setTitle } from '../app.js';
+import { failedToast } from '../toast-text.js';
+import { setTitle, liveAllowed } from '../app.js';
 import { recordingsList, stopRecording, cancelRecording, retryRecording, updateRule, stopSeries, clockTime } from '../live.js';
 import { nextFocusKey, afterDeleteFocus, episodeLine, gapText } from '../recordings-rules.js';
+import { wordLabel, wordShort } from '../word-rules.js';
 
 const REFRESH_MS = 15_000;
 const MIN = 60_000;
@@ -16,12 +18,12 @@ const MIN = 60_000;
 const dayTime = (ms) => `${new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${clockTime(ms)}`;
 const said = (text, type = 'success') => (toast(text, { type }), announce(text));
 
-/** The list, or why there is none: { data } | { forbidden: sentence } (Kids) | { error: message }. */
+/** The list, or why there is none: { data } | { forbidden: sentence } (Kids) | { error } (the failure itself: couldnt() says it). */
 async function read() {
   try {
     return { data: await recordingsList() };
   } catch (err) {
-    return err.status === 403 ? { forbidden: err.message } : { error: err.message };
+    return err.status === 403 ? { forbidden: err.message } : { error: err }; // message: the Kids 403 sentence, which is the page's own title
   }
 }
 
@@ -39,6 +41,8 @@ const FIRST = {
   'rec-rules': (r) => `chan:${r.id}`,
 };
 const LIST = { 'rec-now': 'recording', 'rec-scheduled': 'scheduled', 'rec-done': 'done', 'rec-failed': 'failed', 'rec-rules': 'rules' };
+
+const FIRST_OF_PAGE = ' first';
 
 export function Screen({ data: first, view }) {
   const [page, setPage] = useState(first); // { data } | { forbidden } | { error }
@@ -97,7 +101,8 @@ export function Screen({ data: first, view }) {
   useLayoutEffect(() => {
     const key = focusWant.current;
     focusWant.current = null;
-    if (key) byKey(key)?.focus();
+    if (key === FIRST_OF_PAGE) (body.current?.querySelector('[data-key]') || body.current?.querySelector('h2'))?.focus(); // after Try again brought the page back
+    else if (key) byKey(key)?.focus();
   }, [drawn]);
 
   /** After Try again: read again every 2 s until the row has saved (Done) or failed again, and say which. */
@@ -134,14 +139,17 @@ export function Screen({ data: first, view }) {
   const head = html`<header class="page-head"><h1>Recordings</h1><div class="actions"><${Button} label="Guide" icon="guide" variant="ghost" href="#/live/guide" /></div></header>`;
   let content;
   if (forbidden) content = html`<${EmptyState} title=${page.forbidden} text="" icon="live" />`;
-  else if (page.error != null) content = html`<${EmptyState} title="Couldn't load the recordings" text=${page.error} icon="live" />`;
+  // M17: Try again reads the list again (reload, above)
+  else if (page.error != null) content = html`<${EmptyState} ...${couldnt('the recordings', page.error, { retry: () => reload({ focus: FIRST_OF_PAGE }) })} icon="live" />`;
   else {
     const d = page.data;
+    // M08: Open the guide goes where the head's Guide link goes, for a person who has Live TV.
+    const noRecordings = html`<${EmptyNote} title="No recordings yet" text="Record a programme from the guide and it appears here." action=${liveAllowed() ? html`<${Button} label="Open the guide" icon="guide" variant="ghost" href="#/live/guide" />` : null} />`;
     content = [
       html`<${Section} key="rec-now" cls="rec-now" title="Recording now" rows=${d.recording} empty="Nothing is recording." Row=${NowRow} ctx=${ctx} />`,
       html`<${Section} key="rec-scheduled" cls="rec-scheduled" title="Scheduled" rows=${d.scheduled} empty="Nothing is scheduled. Choose Record on a programme in the guide." Row=${ScheduledRow} ctx=${ctx} />`,
-      html`<${Section} key="rec-done" cls="rec-done" title="Done" rows=${d.done} empty="No recordings yet." Row=${DoneRow} ctx=${ctx} />`,
-      html`<${Section} key="rec-failed" cls="rec-failed" title="Failed" rows=${d.failed} empty="Nothing failed." Row=${FailedRow} ctx=${ctx} />`,
+      html`<${Section} key="rec-done" cls="rec-done" title="Done" rows=${d.done} empty=${noRecordings} Row=${DoneRow} ctx=${ctx} />`,
+      html`<${Section} key="rec-failed" cls="rec-failed" title="Failed" rows=${d.failed} empty=${html`<${EmptyNote} title="No failed recordings" text="Recordings that couldn't finish appear here." />`} Row=${FailedRow} ctx=${ctx} />`,
       html`<${Section} key="rec-rules" cls="rec-rules" title="Series rules" rows=${d.rules} empty="No series are recorded. Choose Record series on a programme in the guide." Row=${RuleRow} ctx=${ctx} />`,
     ];
   }
@@ -151,12 +159,12 @@ export function Screen({ data: first, view }) {
 function Section({ cls, title, rows, empty, Row, ctx }) {
   return html`<section class=${`panel rec-section ${cls}`}>
     <h2 tabindex="-1" data-key=${`h:${cls}`}>${`${title} (${rows.length})`}</h2>
-    ${rows.length ? html`<ul class="rec-list" role="list">${rows.map((r) => html`<${Row} key=${r.id} r=${r} ctx=${ctx} />`)}</ul>` : html`<p class="muted">${empty}</p>`}
+    ${rows.length ? html`<ul class="rec-list" role="list">${rows.map((r) => html`<${Row} key=${r.id} r=${r} ctx=${ctx} />`)}</ul>` : typeof empty === 'string' ? html`<p class="muted">${empty}</p>` : empty}
   </section>`;
 }
 
 /** A row's button: its visible word, and a name that says which recording ("Cancel Seven Sharp, Mon 12, 7:00 PM"). */
-function Act({ label, name, k, fn, variant = 'secondary', ctx }) {
+function Act({ label, name, failed, k, fn, variant = 'secondary', ctx }) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const onClick = async () => {
@@ -168,7 +176,7 @@ function Act({ label, name, k, fn, variant = 'secondary', ctx }) {
       await fn();
     } catch (err) {
       failed = true;
-      toast(err.message, { type: 'error', timeout: 9000 }); // an error toast is spoken by the alert region
+      toast(failedToast(failed, err), { type: 'error', timeout: 9000 }); // an error toast is spoken by the alert region
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -199,6 +207,7 @@ function NowRow({ r, ctx }) {
     actions=${html`<${Act}
       label="Stop"
       name=${`Stop recording ${r.title}`}
+      failed=${`Couldn't stop ${r.title}`}
       k=${`stop:${r.id}`}
       ctx=${ctx}
       fn=${async () => {
@@ -218,6 +227,7 @@ function ScheduledRow({ r, ctx }) {
     actions=${html`<${Act}
       label="Cancel"
       name=${`Cancel ${r.title}, ${dayTime(r.start)}, ${r.channel}`}
+      failed=${`Couldn't cancel ${r.title}`}
       k=${`cancel:${r.id}`}
       ctx=${ctx}
       fn=${async () => {
@@ -238,7 +248,7 @@ function DoneRow({ r, ctx }) {
   const actions =
     ctx.asking === r.id
       ? html`<${DeleteQuestion} r=${r} ctx=${ctx} />`
-      : [play, html`<${Act} label="Delete" name=${`Delete ${r.title}, ${when}`} k=${`delete:${r.id}`} variant="ghost" ctx=${ctx} fn=${() => ctx.setAsking(r.id)} />`];
+      : [play, html`<${Act} label=${wordShort('deleteRecording')} name=${`Delete ${r.title}, ${when}`} failed=${`Couldn't delete ${r.title}`} k=${`delete:${r.id}`} variant="ghost" ctx=${ctx} fn=${() => ctx.setAsking(r.id)} />`];
   return html`<${Row} r=${r} extra=${[episodeLine(r) || dayTime(r.start), r.channel, gap ? html`<span class="rec-warn small">${gap}</span>` : null, r.error ? html`<span class="rec-warn small">${r.error}</span>` : null]} actions=${actions} />`;
 }
 
@@ -262,7 +272,7 @@ function DeleteQuestion({ r, ctx }) {
       await ctx.reload({ focus });
     } catch (err) {
       setBusy(false);
-      toast(err.message, { type: 'error', timeout: 9000 });
+      toast(failedToast(`Couldn't delete ${r.title}`, err), { type: 'error', timeout: 9000 });
     }
   };
   // Esc, or the remote's Back: the question goes, the page stays.
@@ -277,7 +287,7 @@ function DeleteQuestion({ r, ctx }) {
     <p id=${askId}>${`Delete ${r.title}? The file is removed.`}</p>
     <div class="actions">
       <button ref=${no} type="button" class="btn btn-secondary" onClick=${close}>Cancel</button>
-      <button type="button" class="btn btn-danger" disabled=${busy} onClick=${yes}>Delete</button>
+      <button type="button" class="btn btn-danger" disabled=${busy} onClick=${yes}>${wordLabel('deleteRecording')}</button>
     </div>
   </div>`;
 }
@@ -293,6 +303,7 @@ function FailedRow({ r, ctx }) {
         ? html`<${Act}
             label="Try again"
             name=${`Try saving ${r.title}, ${dayTime(r.start)}, again`}
+            failed=${`Couldn't save ${r.title}`}
             k=${`retry:${r.id}`}
             ctx=${ctx}
             fn=${async () => {
@@ -306,8 +317,9 @@ function FailedRow({ r, ctx }) {
       r.saving
         ? null
         : html`<${Act}
-            label="Remove"
+            label=${wordShort('removeFailedRecording')}
             name=${`Remove ${r.title}, ${dayTime(r.start)}, from the list`}
+            failed=${`Couldn't remove ${r.title}`}
             k=${`remove:${r.id}`}
             variant="ghost"
             ctx=${ctx}
@@ -324,9 +336,9 @@ function FailedRow({ r, ctx }) {
 async function saveRule(rule, fields) {
   try {
     await updateRule(rule.id, fields);
-    said('Saved');
+    said(`${rule.title} saved`);
   } catch (err) {
-    toast(err.message, { type: 'error', timeout: 9000 });
+    toast(failedToast(`Couldn't save ${rule.title}`, err), { type: 'error', timeout: 9000 });
   }
 }
 
@@ -348,6 +360,7 @@ function RuleRow({ r: rule, ctx }) {
     actions=${html`<${Act}
       label="Stop series"
       name=${`Stop series ${rule.title}`}
+      failed=${`Couldn't stop the series ${rule.title}`}
       k=${`stopseries:${rule.id}`}
       variant="ghost"
       ctx=${ctx}

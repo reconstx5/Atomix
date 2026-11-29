@@ -2,9 +2,11 @@
 // folder picker, the library picker and the `select` helper they use. Moved out of settings.js unchanged.
 import { api } from '../api.js';
 import { h, icon, clear } from '../dom.js';
-import { button, toast, openDialog, field, toggle, spinner, avatar, AVATAR_NAMES, rovingRadios, TOASTS } from '../components.js';
+import { button, emptyNote, toast, openDialog, field, toggle, spinner, avatar, AVATAR_NAMES, rovingRadios, TOASTS } from '../components.js';
 import { state, applyTheme, canAdmin, renderNav } from '../app.js';
 import { KIDS_LEVELS, LIBRARY_NOUN, SERVER_KINDS } from '../settings-rules.js';
+import { wordShort } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 /** Checkboxes for picking libraries; returns { el, value() } where value() is null for "all". */
 function libraryPicker(libraries, selected, { allLabel = 'All libraries' } = {}) {
@@ -154,7 +156,7 @@ async function pickFolder(startPath = '') {
       if (!data.dirs.length) list.append(h('li', { class: 'muted' }, 'No sub-folders here.'));
       list.querySelector('button')?.focus();
     } catch (err) {
-      clear(list).append(h('li', { class: 'form-error' }, err.message));
+      clear(list).append(h('li', { class: 'form-error' }, failedToast("Couldn't open that folder", err)));
     }
   }
   open(startPath);
@@ -226,7 +228,7 @@ export async function libraryDialog(lib) {
   const previewsRow = h('label', { class: 'check', hidden: !['movies', 'tv'].includes(type.value) }, previews, h('span', {}, 'Make seek-bar previews'));
   function renderPaths() {
     clear(list);
-    if (!paths.length) list.append(h('li', { class: 'muted' }, 'No folders yet.'));
+    if (!paths.length) list.append(h('li', { class: 'muted' }, emptyNote({ title: 'No folders yet', text: 'Add the folders this library reads from.' }))); // M06: its action is the "Add a folder" button under the list
     paths.forEach((p, i) =>
       list.append(h('li', {}, icon('folder', { size: 18 }), h('code', {}, p), button('', { icon: 'trash', variant: 'ghost', title: `Remove ${p}`, onClick: () => (paths.splice(i, 1), renderPaths()) }))),
     );
@@ -248,7 +250,7 @@ export async function libraryDialog(lib) {
     'div',
     { class: 'stack' },
     h('div', { class: 'form-grid' }, field('Name', name), field('Type', type, lib ? "Type can't be changed after creation." : 'TV expects Show/Season folders; music is sorted by its tags.')),
-    h('div', {}, h('p', { class: 'field-label', id: 'folders-label' }, 'Folders'), list, h('div', { class: 'inline-fields' }, newPath, button('Add', { icon: 'plus', onClick: addPath }), button('Browse…', { icon: 'folder', onClick: async () => { const p = await pickFolder(paths[paths.length - 1] || ''); if (p && !paths.includes(p)) { paths.push(p); renderPaths(); } } }))),
+    h('div', {}, h('p', { class: 'field-label', id: 'folders-label' }, 'Folders'), list, h('div', { class: 'inline-fields' }, newPath, button('Add a folder', { icon: 'plus', onClick: addPath }), button('Browse…', { icon: 'folder', onClick: async () => { const p = await pickFolder(paths[paths.length - 1] || ''); if (p && !paths.includes(p)) { paths.push(p); renderPaths(); } } }))),
     previewsRow,
     h('p', { class: 'hint' }, LIBRARY_HINTS[type.value]),
   );
@@ -269,7 +271,7 @@ export async function libraryDialog(lib) {
       const payload = { name: name.value.trim(), type: type.value, paths, options: { previews: previews.checked } };
       if (lib) await api.put(`/api/libraries/${lib.id}`, payload);
       else await api.post('/api/libraries', payload);
-      toast(lib ? 'Library saved' : 'Library added — scanning now', { type: 'success' });
+      toast(lib ? 'Library saved' : 'Library added. Scanning it now', { type: 'success' });
       return true;
     },
   });
@@ -341,7 +343,7 @@ function plexLinkStep({ onLinked }) {
         return;
       }
       stop();
-      return problem(err.message.startsWith("Couldn't reach plex.tv") ? err.message : `Couldn't reach plex.tv: ${err.message}`, 'Try again');
+      return problem(failedToast("Couldn't reach plex.tv", err), 'Try again');
     }
     timer = setTimeout(poll, 2000);
   }
@@ -370,7 +372,7 @@ function plexLinkStep({ onLinked }) {
       );
       timer = setTimeout(poll, 2000);
     } catch (err) {
-      if (live) problem(err.message.startsWith("Couldn't reach plex.tv") ? err.message : `Couldn't reach plex.tv: ${err.message}`, 'Try again');
+      if (live) problem(failedToast("Couldn't reach plex.tv", err), 'Try again');
       live = false;
     }
   }
@@ -426,7 +428,7 @@ export async function connectServerDialog() {
       connected = await posting;
       plexStep.el.closest('dialog')?.close('ok');
     } catch (e) {
-      plexStep.el.append(h('p', { class: 'danger-text plex-problem' }, icon('info', { size: 16 }), ' ', e.message));
+      plexStep.el.append(h('p', { class: 'danger-text plex-problem' }, icon('info', { size: 16 }), ' ', failedToast(`Couldn't connect to ${sv.name}`, e)));
     } finally {
       busy = false;
       posting = null;
@@ -506,6 +508,7 @@ export async function chooseLibrariesDialog(server, available = null) {
   const list = h('div', { class: 'stack lib-choices' }, spinner('Loading libraries'));
   const dialog = openDialog({
     title: available ? `Add libraries from ${server.name}` : `Libraries on ${server.name}`,
+    failed: "Couldn't save the libraries",
     body: h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Ticked libraries appear beside your own, for everyone, under the same access and kids rules.'), list),
     actions: [
       { label: 'Cancel', value: 'cancel' },
@@ -530,7 +533,7 @@ export async function chooseLibrariesDialog(server, available = null) {
     list.querySelector('[data-autofocus]')?.focus();
   } catch (err) {
     clear(list);
-    list.append(h('p', { class: 'danger-text' }, err.message));
+    list.append(h('p', { class: 'danger-text' }, failedToast(`Couldn't load the libraries on ${server.name}`, err)));
   }
   return dialog;
 }
@@ -548,7 +551,7 @@ export async function reconnectDialog(server) {
           toast(`Signed in to ${server.name}`, { type: 'success' });
           step.el.closest('dialog')?.close('ok');
         } catch (e) {
-          step.show(h('p', { class: 'danger-text plex-problem' }, icon('info', { size: 16 }), ' ', e.message), button('New code', { icon: 'refresh', onClick: () => step.start() }));
+          step.show(h('p', { class: 'danger-text plex-problem' }, icon('info', { size: 16 }), ' ', failedToast(`Couldn't sign in to ${server.name}`, e)), button('New code', { icon: 'refresh', onClick: () => step.start() }));
         }
       },
     });
@@ -620,7 +623,7 @@ export async function collectionDialog(existing) {
           h('span', { class: 'pick-title' }, `${m.title}${m.year ? ` (${m.year})` : ''}`),
           button('', { icon: 'up', variant: 'ghost', title: 'Move up', onClick: () => { if (i > 0) { members.splice(i - 1, 0, members.splice(i, 1)[0]); drawMembers(); } } }),
           button('', { icon: 'chevronDown', variant: 'ghost', title: 'Move down', onClick: () => { if (i < members.length - 1) { members.splice(i + 1, 0, members.splice(i, 1)[0]); drawMembers(); } } }),
-          button('', { icon: 'close', variant: 'ghost', title: 'Remove', onClick: () => { members.splice(i, 1); drawMembers(); } }),
+          button('', { icon: 'close', variant: 'ghost', title: wordShort('removeFromCollection'), onClick: () => { members.splice(i, 1); drawMembers(); } }),
         ),
       );
     });
@@ -642,6 +645,7 @@ export async function collectionDialog(existing) {
   });
   return openDialog({
     title: existing ? 'Edit collection' : 'New collection',
+    failed: "Couldn't save the collection",
     wide: true,
     body: h('div', { class: 'stack' }, field('Name', name), field('Description', overview), field('Add titles', search), results, h('div', { class: 'field' }, h('label', {}, 'Titles, in order'), list), field('Artwork from', artwork)),
     actions: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'ok', variant: 'primary' }],
@@ -701,7 +705,7 @@ export async function userDialog(user) {
       } else {
         await api.post('/api/users', { username: username.value.trim(), displayName: displayName.value.trim(), password: password.value, role: role.value, libraryAccess: access.value(), canDownload: dlOn.checked });
       }
-      toast('Saved', { type: 'success' });
+      toast(`${username.value.trim()} ${user ? 'saved' : 'added'}`, { type: 'success' });
       return true;
     },
   });

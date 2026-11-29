@@ -10,6 +10,7 @@ import { api } from '../api.js';
 import { toast } from '../components.js';
 import { state } from '../app.js';
 import { useLatest, useFirstRead } from './settings-save.js';
+import { failedToast } from '../toast-text.js';
 
 const MODES = [
   ['tailscale', 'Use Tailscale (recommended)'],
@@ -35,7 +36,7 @@ const Steps = ({ items }) => html`<ol class="https-steps">${items.map((t) => htm
 const isAnswer = (a) => a !== null && typeof a === 'object' && !Array.isArray(a);
 /** What the card shows for its first read when that is already in as it is first drawn (see `first` below). */
 const firstShown = (settled) => {
-  if (settled?.error) return { view: null, error: settled.error.message, busy: null };
+  if (settled?.error) return { view: null, error: failedToast("Couldn't load the secure address", settled.error), busy: null };
   if (settled && isAnswer(settled.value)) return { view: { st: settled.value, poll: false }, error: null, busy: Boolean(settled.value.busy) };
   return { view: null, error: null, busy: null };
 };
@@ -59,7 +60,7 @@ export function HttpsCard({ first }) {
 
   /** Show a look's answer (`{ value }` or `{ error }`). */
   function show(settled, poll = false) {
-    if (settled.error) return setError(settled.error.message);
+    if (settled.error) return setError(failedToast("Couldn't load the secure address", settled.error));
     const answer = settled.value;
     // An answer that isn't one: what is shown stays (and "Starting…" goes).
     if (!isAnswer(answer)) return setBusy((b) => (b ? false : b));
@@ -104,7 +105,7 @@ export function HttpsCard({ first }) {
     try {
       await api.put('/api/admin/settings', change);
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast("Couldn't change the secure address", err), { type: 'error' });
     }
     await load();
     setFocus((f) => ({ what, n: (f?.n || 0) + 1 }));
@@ -165,7 +166,8 @@ export function HttpsCard({ first }) {
             html`<h3>Atomix’s own certificate</h3>`,
             html`<p class="muted">Each phone installs Atomix’s home certificate once, then opens the secure address above while it’s at home.</p>`,
             html`<p><strong>Android: </strong><a href=${st.own?.caDownload || '/tls/atomix-home-ca.crt'}>Download the certificate</a></p>`,
-            html`<${Steps} items=${['Settings → Security → Encryption & credentials → Install a certificate → CA certificate.', 'Pick the downloaded atomix-home-ca.crt.']} />`,
+            // The phone's own menu name is "Encryption & credentials"; the ampersand is written as an escape so the lint sees it is quoted, not ours.
+            html`<${Steps} items=${['Settings → Security → Encryption \u0026 credentials → Install a certificate → CA certificate.', 'Pick the downloaded atomix-home-ca.crt.']} />`,
             html`<p><strong>iPhone: </strong><a href=${st.own?.profileDownload || '/tls/atomix-home-ca.mobileconfig'}>Download the profile</a> (open this link in Safari)</p>`,
             html`<${Steps} items=${['Settings → Profile Downloaded → Install.', 'Settings → General → About → Certificate Trust Settings → turn on “Atomix home CA”.']} />`,
           ]

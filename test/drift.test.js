@@ -53,11 +53,49 @@ test('an off-scale marker with a reason excuses the size, spacing and radius on 
 
 test('JS hits: S04-02, S04-05, S04-06 on small samples', () => {
   assert.deepEqual(js("toast(err.message, { type: 'error' });"), ['S04-02:1']);
-  assert.deepEqual(js("const t = \"Couldn't save\";\ntoast(err.message);"), []);
+  assert.deepEqual(js("const t = \"Couldn't save\";\ntoast(err.message);"), ['S04-02:2']); // a Couldn't nearby does not excuse a raw message
+  assert.deepEqual(js("toast(failedToast(\"Couldn't save\", err.message));"), ['S04-02:1']); // pass the error: whyText reads it
+  assert.deepEqual(js("toast(failedToast(\"Couldn't save\", err));"), []);
+  assert.deepEqual(js("setError(e.message);\ntoast(ex.message);\ntoast(problem.message);\ntoast(settled.error?.message);\nx.catch((err) => setShown({ error: err.message }));"), ['S04-02:1', 'S04-02:2', 'S04-02:3', 'S04-02:4', 'S04-02:5']);
+  assert.deepEqual(js("toast(err.message); // message: logged only"), []); // the end-of-line marker, with its reason
+  assert.deepEqual(js("toast(err.message); // message:"), ['S04-02:1']); // an empty reason still counts
+  assert.deepEqual(js("toast(err.message); // message:   "), ['S04-02:1']);
+  assert.deepEqual(js("toast(err.message);\n// message: not at the end of the line"), ['S04-02:1']);
+  // What is not display is taken out one use at a time; a line that also shows the message stays a hit.
+  assert.deepEqual(js("if (err.message.startsWith('Couldn')) return;\nif (err.message.endsWith('x') || err.message.includes('y')) return;\nif (err.message === 'stopped') return;"), []);
+  assert.deepEqual(js("toast(err.message.trim());\ntoast(err.message.slice(0, 80));\ntoast(err.message.replace('a', 'b'));"), ['S04-02:1', 'S04-02:2', 'S04-02:3']); // only startsWith / endsWith / includes / test excuse
+  assert.deepEqual(js("fetch(u, { method: 'POST', body: e.message });\nself.postMessage({ message: err.message });\nconst t = err.message ?? err;"), []);
+  assert.deepEqual(js("fetch(u, { body: e.message }); toast(e.message);"), ['S04-02:1']); // a body does not excuse a toast on the same line
+  assert.deepEqual(js("self.postMessage({ message: err.message }); toast(err.message);"), ['S04-02:1']);
+  assert.deepEqual(js("toast(err.message ?? err, err.message);"), ['S04-02:1']);
+  assert.deepEqual(js("const { message } = err;\ntoast(message);"), ['S04-02:1']);
+  assert.deepEqual(js("const { status, message: why } = error;"), ['S04-02:1']);
+  assert.deepEqual(js("console.error(err.message);"), []);
   assert.deepEqual(js('if (/fetch/i.test(err.message)) return;'), []);
   assert.deepEqual(js("toast('Saved');\ntoast('Settings saved');"), ['S04-05:1']);
   assert.deepEqual(js('const a = html`<${Panel} title="Playback & transcoding">`;'), ['S04-06:1']);
   assert.deepEqual(js("const a = html`<p>Fish &amp; chips</p>`;\nif (a && b) {}"), []);
+});
+
+test('S04-05: a toast that says only Saved or Updated, and a save() call without a message', () => {
+  const lines = (...l) => l.join('\n');
+  assert.deepEqual(js("toast('Saved.');"), ['S04-05:1']);
+  assert.deepEqual(js(`toast("Updated", { type: 'success' });`), ['S04-05:1']);
+  assert.deepEqual(js(lines("toast('Saved: no intro');", "toast('Intro saved');", "toast('Updated the list');")), []);
+  assert.deepEqual(js("async function save(fn, message = 'Saved') {}"), ['S04-05:1']); // a default that yields only that
+  const imp = "import { save } from './settings-save.js';\n";
+  assert.deepEqual(js(imp + 'await save(() => api.put(url, body));'), ['S04-05:2']);
+  assert.deepEqual(js(imp + 'await save(() => api.put(url, body), `${p.name} settings saved`);'), ['S04-05:2']); // no failed sentence either
+  assert.deepEqual(js(imp + 'await save(() => api.put(url, body), `${p.name} settings saved`, `Could not save ${p.name} settings`);'), []);
+  assert.deepEqual(js(lines("toast('Saved');", "said('Saved');", 'announce(`Updated`);', 'said(`${rule.title} saved`);')), ['S04-05:1', 'S04-05:2', 'S04-05:3']);
+  assert.deepEqual(js(imp + "await save(() => api.put(url, body), 'Server settings saved', \"Couldn't save server settings\");"), []);
+  assert.deepEqual(js(lines(imp.trim(), 'await save(', '  async () => {', '    await api.put(a, fn(b, c));', '  },', ');')), ['S04-05:2']); // multi-line, only one argument
+  assert.deepEqual(js(lines(imp.trim(), 'await save(', '  async () => {', '    await api.put(a, fn(b, c));', '  },', "  'Server settings saved',", ');')), ['S04-05:2']); // message but no failed
+  assert.deepEqual(js(lines(imp.trim(), 'await save(', '  async () => {', '    await api.put(a, fn(b, c));', '  },', "  'Server settings saved',", `  "Could not save server settings",`, ');')), []);
+  assert.deepEqual(js(imp + 'savePrefs({ glass: v });'), ['S04-05:2']);
+  assert.deepEqual(js(imp + "savePrefs({ glass: v }, 'Glass saved');"), []);
+  assert.deepEqual(js(imp + 'return; // save() has said what went wrong'), []); // a trailing comment is not a call
+  assert.deepEqual(js(lines('function save() { api.put(x); }', 'save();', 'save(true);')), []); // a local save(), not settings-save's
 });
 
 test('S00-10: a confirmDialog( call without a confirm: label', () => {
@@ -115,6 +153,9 @@ test('no new design drift (baseline test/fixtures/drift-baseline.json)', () => {
     const base = was[r]?.[f] || 0;
     if (n > base) rose.push(`${r} ${f}: ${n} hits, the baseline is ${base} (run node devtools/drift-lint.mjs --rule ${r} to see them; use a token)`);
   }
+  // S04-02 is a hard fail, not a count: a view never shows err.message (couldnt() for a block, failedToast(…, err) for a line).
+  assert.deepEqual(now['S04-02'] || {}, {}, 'S04-02: err.message shown without a Couldn-title (node devtools/drift-lint.mjs --rule S04-02); an unavoidable one takes an end-of-line // message: <why>');
+  assert.deepEqual(was['S04-02'] || {}, {}, 'the S04-02 baseline is empty and stays empty');
   assert.deepEqual(rose, [], 'design drift went up: fix the new hits (a raw colour needs /* raw: why */)');
   const fell = [];
   for (const r of RULES) for (const [f, base] of Object.entries(was[r] || {})) {

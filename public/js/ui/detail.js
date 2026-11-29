@@ -10,7 +10,8 @@ import { toast, mediaChipWords } from '../components.js';
 import { sizedAttrs } from '../sized.js';
 import { ratingControl } from '../rating.js';
 import { downloads } from '../offline/downloader.js';
-import { canDownloadHere, stateLabel, manage } from '../offline/ui.js';
+import { canDownloadHere, stateLabel, failedText, manage } from '../offline/ui.js';
+import { failedToast } from '../toast-text.js';
 
 /** mediaChips(item): 4K, the HDR kind, Atmos, 5.1/7.1, Subtitles as outlined chips; nothing when there's nothing to say. */
 export function MediaChips({ item }) {
@@ -65,7 +66,7 @@ export function WatchlistButton({ item, initialIn }) {
       setOn(!on);
       toast(!on ? 'Added to your watchlist' : 'Removed from your watchlist');
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast(on ? "Couldn't remove it from your watchlist" : "Couldn't add it to your watchlist", err), { type: 'error' });
     } finally {
       going.current = false;
       setBusy(false);
@@ -92,7 +93,9 @@ export function DownloadButton({ item }) {
     };
   }, [item.id]);
   if (!canDownloadHere()) return null;
-  return html`<button type="button" class="btn btn-ghost download-btn" data-status=${st === undefined ? null : st?.status || 'none'} onClick=${() => manage(item)}><span>${st === undefined ? 'Download' : stateLabel(st)}</span></button>`;
+  // M14: the page names the title, so the button keeps its short words; the rest is in its name. Pressing it tries again.
+  const why = st?.status === 'failed' ? `${stateLabel(st, item.title)}. ${failedText(st)} Try again` : null;
+  return html`<button type="button" class="btn btn-ghost download-btn" ...${why ? { title: why, 'aria-label': why } : {}} data-status=${st === undefined ? null : st?.status || 'none'} onClick=${() => manage(item)}><span>${st === undefined ? 'Download' : stateLabel(st)}</span></button>`;
 }
 
 /** ratingControl(item): the heart and the stars. The older control, hosted as it is (its own listeners and events). */

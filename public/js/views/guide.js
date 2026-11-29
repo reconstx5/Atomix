@@ -12,6 +12,7 @@ import { channels as fetchChannels, groups as fetchGroups, guide as fetchGuide, 
 import { recDot } from '../live-bits.js';
 import { listable, deviceSoon } from '../dash/playable.js';
 import { HOUR, DAY, SPAN, STEP, PAGE, windowStart, dayStart, dayOptions, maxCatchupDays, rulerTicks, nowLine, pct, cellsInWindow, tabStop, cellAt, arrowMove, guideRequests, groupOptions, channelsForGroup, initialRows, encWords, latest } from '../guide-rules.js';
+import { failedToast } from '../toast-text.js';
 
 const STATE_TEXT = { now: 'on now', aired: 'aired', upcoming: 'upcoming', catchup: 'catch-up available' };
 const toWords = (p) => programmeTimes(p).replace(' – ', ' to ');
@@ -49,6 +50,8 @@ export async function openProgramme(id) {
 
 const said = (text, type = 'success') => (toast(text, { type }), announce(text));
 
+const RECORD_FAILED = { 'rec-cancel': "Couldn't cancel the recording", 'rec-stop-series': "Couldn't stop the series", 'rec-series': "Couldn't set up the series recording" };
+
 /** Record, Record series (its choices first), Cancel recording, Stop series. True when something changed. */
 async function recordAction(choice, p) {
   try {
@@ -79,7 +82,7 @@ async function recordAction(choice, p) {
     if (r.clash) toast(r.clash, { type: 'warning', timeout: 9000 }), announce(r.clash);
     return true;
   } catch (err) {
-    toast(err.message, { type: 'error', timeout: 9000 }); // spoken by the alert region
+    toast(failedToast(RECORD_FAILED[choice] || "Couldn't schedule the recording", err), { type: 'error', timeout: 9000 }); // spoken by the alert region
     return false;
   }
 }

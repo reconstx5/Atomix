@@ -3,6 +3,8 @@
 // screen as it was before the move to Preact (views/settings.js, views/settings-music.js, cast.js). Where the screen
 // used timeAgo, the rule takes `ago` (a function from a time to words) so this file needs no dom.js.
 
+import { isNoAnswer, errorKind, couldntText, failedToast, NO_ANSWER_TEXT } from './toast-text.js';
+
 // ---------------- Tabs ----------------
 export const TABS = [
   { id: 'profile', label: 'Profile', icon: 'user' },
@@ -191,17 +193,20 @@ export const WHAT = {
 };
 
 /** Whether a failure is the network's (the request never got an answer): a fetch TypeError with no status. */
-export function isNetworkFailure(err) {
-  return typeof err?.status !== 'number' && err instanceof TypeError && /fetch|network|load failed/i.test(err.message);
-}
+export const isNetworkFailure = isNoAnswer;
 
 /** The sentence a tab shows when its load failed. `what` is one of WHAT's values. */
 export function loadProblem(err, what) {
   const didntGet = `Atomix didn't get ${what} from the server. Try again in a moment.`;
   if (err instanceof LoadProblem) return didntGet;
-  if (isNetworkFailure(err)) return "Can't reach the Atomix server. Check it's still running, then try again.";
-  if (typeof err?.status === 'number') return err.message;
+  if (isNetworkFailure(err)) return NO_ANSWER_TEXT;
+  if (typeof err?.status === 'number') return couldntText(err); // the server's message; "Trying again is safe." after a 5xx
   return didntGet;
+}
+
+/** A toast for a read that failed after the tab was up (a filter, a refresh): "Couldn't load <what>. <why>". A LoadProblem, or anything with no status that isn't a no-answer, has no why for people: "Try again in a moment." */
+export function loadFailedToast(err, what) {
+  return failedToast(`Couldn't load ${what}`, err instanceof LoadProblem || ['bug', 'page'].includes(errorKind(err)) ? 'Try again in a moment.' : err);
 }
 
 // ---------------- Focus ----------------

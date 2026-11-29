@@ -2,6 +2,7 @@
 // The room is the truth: this player plays or pauses with it, seeks when it's more than 2 s out, says when it's ready
 // after a play or a seek, and when it's buffering. Changes the player makes because the room said so are not sent back.
 import { api } from './api.js';
+import { failedToast } from './toast-text.js';
 
 const DRIFT = 2; // seconds
 const QUIET_MS = 800; // after applying the room's state, the video's own events are ours, not the person's
@@ -20,7 +21,7 @@ export function joinTogether(o) {
   let closed = false;
   let lastSeekAt = 0;
   const path = (action) => `/api/together/${encodeURIComponent(code)}/${action}`;
-  const act = (action, body = {}) => api.post(path(action), { member, ...body }).catch((err) => o.onError?.(err.message));
+  const act = (action, body = {}) => api.post(path(action), { member, ...body }).catch((err) => o.onError?.(failedToast("Couldn't update the shared player", err)));
   const quiet = () => (quietUntil = Date.now() + QUIET_MS);
   const target = (s) => (s.playing ? s.position + (Date.now() + offset - s.at) / 1000 : s.position);
 

@@ -1,4 +1,4 @@
-// Settings → Server: the big form (General, Metadata, Playback & transcoding, Casting, Background tasks, Online extras,
+// Settings → Server: the big form (General, Metadata, Playback and transcoding, Casting, Background tasks, Online extras,
 // Signing in, Downloads, Last.fm), the cards inside it that load and save on their own (Secure address, Download apps),
 // and the household's Home screen under it.
 // The form's fields are seeded once from the saved settings and read when it is saved, as they are then (a value put
@@ -20,6 +20,8 @@ import { HttpsCard } from './settings-https.js';
 import { DownloadAppsCard } from './settings-arr.js';
 import { LastfmFields } from './settings-music.js';
 import { HouseholdHome } from './settings-home.js';
+import { wordLabel, wordShort, wordTitle } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 /**
  * The settings, the dashboard (for the encoders) and the cast devices (a failure is null: the address hint does
@@ -43,7 +45,7 @@ export async function loadTab() {
 }
 
 /** The cast devices list's question: a failure is `{ error }` (its message is shown in the list). */
-const castDevices = (refresh = false) => api.get(`/api/cast/devices${refresh ? '?refresh=1' : ''}`).catch((err) => ({ error: err.message }));
+const castDevices = (refresh = false) => api.get(`/api/cast/devices${refresh ? '?refresh=1' : ''}`).catch((err) => ({ error: failedToast("Couldn't look for cast devices", err) }));
 /** The line read out with a devices list (castAnswer's); null: the line stays as it is. */
 const summaryOf = (shown) => (shown?.devices ? (shown.devices.length ? `${shown.devices.length} ${shown.devices.length === 1 ? 'device' : 'devices'} found` : 'No devices found') : null);
 
@@ -120,7 +122,7 @@ export function Tab({ data }) {
         state.status = await api.get('/api/status');
         applyTheme();
         document.querySelector('.brand-name').textContent = state.status.serverName; // a one-off write, as today
-      });
+      }, 'Server settings saved', "Couldn't save server settings");
     } catch {
       // save() has said what went wrong
     }
@@ -130,13 +132,13 @@ export function Tab({ data }) {
       const r = await api.post('/api/admin/metadata/test', {});
       toast(r.ok ? `Key works — found “${r.sample}”` : 'Key accepted, but no results came back', { type: r.ok ? 'success' : 'info' });
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast("Couldn't test the key", err), { type: 'error' });
     }
   }
   async function removeDevice(d) {
-    if (!(await confirmDialog(`Remove ${d.name}?`, 'It goes off the list. Devices on your network come back when Atomix finds them.', { confirm: 'Remove from cast devices', danger: true }))) return;
+    if (!(await confirmDialog(wordTitle('removeFromCastDevices', d.name), 'It goes off the list. Devices on your network come back when Atomix finds them.', { confirm: wordLabel('removeFromCastDevices'), danger: true }))) return;
     try {
-      await save(() => api.del(`/api/cast/devices/${encodeURIComponent(d.id)}`), 'Removed');
+      await save(() => api.del(`/api/cast/devices/${encodeURIComponent(d.id)}`), `${d.name} removed from cast devices`, `Couldn't remove ${d.name} from cast devices`);
     } catch {
       return; // save() has said what went wrong
     }
@@ -160,7 +162,7 @@ export function Tab({ data }) {
         (d) => html`<div key=${d.id} class="cast-device-row">
           <${Icon} name=${d.kind === 'chromecast' ? 'cast' : 'tv'} size=${24} />
           <div class="cast-device-text"><strong>${d.name}</strong><span class="muted">${castDeviceLine(d)}</span></div>
-          ${d.id.startsWith('manual:') ? html`<${Button} label="Remove" icon="trash" variant="ghost" onClick=${() => removeDevice(d)} />` : null}
+          ${d.id.startsWith('manual:') ? html`<${Button} label=${wordShort('removeFromCastDevices')} icon="trash" variant="ghost" onClick=${() => removeDevice(d)} />` : null}
         </div>`,
       )
     : html`<${EmptyState} title="No devices found on your network" text="Atomix and the TV must be on the same network; Atomix in Docker needs network_mode: host to see them." icon="cast" level=${3} />`;
@@ -202,7 +204,7 @@ export function Tab({ data }) {
         </div>
         <${Button} label="Test key" icon="check" variant="ghost" onClick=${testKey} />
       <//>
-      <${Panel} title="Playback & transcoding">
+      <${Panel} title="Playback and transcoding">
         <${Toggle} label="Convert video when needed" checked=${seed.transcodingEnabled} hint="Let the server convert videos the browser can’t play." inputRef=${refOf('transcodingEnabled')} />
         <div class="form-grid">
           <${Field}

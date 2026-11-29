@@ -4,7 +4,7 @@
 // menus wait, as before); a failed save says why and reads nothing, as before. What is being typed in a settings form stays
 // through that read: the fields are filled once, when first drawn.
 import { html, useRef, useLayoutEffect } from '../ui.js';
-import { Button } from '../ui/basics.js';
+import { Button, EmptyNote } from '../ui/basics.js';
 import { Field, Toggle, Select, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { timeAgo } from '../dom.js';
@@ -12,6 +12,7 @@ import { toast } from '../components.js';
 import { asPlugins, providesChips, sourceStatus, liveSourceText } from '../settings-rules.js';
 import { save } from './settings-save.js';
 import { refreshLibraries } from '../app.js';
+import { failedToast, failedFromTitle, refreshFailedToast } from '../toast-text.js';
 
 export async function loadTab() {
   const plugins = asPlugins(await api.get('/api/admin/plugins'));
@@ -27,7 +28,8 @@ export function Tab({ data, reload }) {
   const { plugins, liveStatus } = data;
   return [
     html`<div key="head" class="panel-head"><p class="muted">Plugins live in the <code>plugins</code> folder. Drop a new one in and restart Atomix. See docs/PLUGINS.md to write your own.</p></div>`,
-    plugins.length ? null : html`<${Panel} key="none"><p>No plugins found.</p><//>`,
+    // M01: the tab has no add or install control (a plugin is a folder you drop in), so no action.
+    plugins.length ? null : html`<${Panel} key="none"><${EmptyNote} title="No plugins installed" text="Plugins add sources such as IPTV playlists and connected servers." /><//>`,
     plugins.map((p) => html`<${PluginPanel} key=${p.id} p=${p} liveStatus=${liveStatus} rev=${seen.current.rev} reload=${reload} />`),
   ];
 }
@@ -36,7 +38,7 @@ function PluginPanel({ p, liveStatus, rev, reload }) {
   const chips = providesChips(p);
   async function switchTo(on) {
     try {
-      await save(() => api.post(`/api/admin/plugins/${p.id}/enabled`, { enabled: on }), `${p.name} ${on ? 'enabled' : 'disabled'}`);
+      await save(() => api.post(`/api/admin/plugins/${p.id}/enabled`, { enabled: on }), `${p.name} ${on ? 'enabled' : 'disabled'}`, `Couldn't ${on ? 'enable' : 'disable'} ${p.name}`);
     } catch {
       return; // save() has said what went wrong; as before, nothing is read again and the switch stays as flipped
     }
@@ -49,7 +51,7 @@ function PluginPanel({ p, liveStatus, rev, reload }) {
       const r = await api.post(`/api/admin/plugins/${p.id}/actions/${a.id}`, {});
       toast(r.message, { type: /failed/i.test(r.message) ? 'error' : 'success', timeout: 7000 });
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast(failedFromTitle(a.label), err), { type: 'error' });
     } finally {
       btn.disabled = false;
     }
@@ -82,10 +84,10 @@ function LiveSource({ source, status, reload }) {
     try {
       const r = await api.post(`/api/live/sources/${encodeURIComponent(source.key)}/refresh`, {});
       if (r.ok) toast(`Refreshed — ${r.channels} ${r.channels === 1 ? 'channel' : 'channels'}`, { type: 'success' });
-      else toast(r.error || "Couldn't refresh", { type: 'error', timeout: 9000 });
+      else toast(refreshFailedToast(source.name, r.error), { type: 'error', timeout: 9000 }); // M15
       refreshLibraries?.()?.catch(() => {}); // the menus and the Live TV tab; not waited for, as before
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(refreshFailedToast(source.name, err), { type: 'error', timeout: 9000 }); // M15
     } finally {
       btn.disabled = false;
       reload();
@@ -131,7 +133,7 @@ function SettingsForm({ plugin }) {
       const el = controlOf(e.currentTarget, i);
       values[s.key] = s.type === 'boolean' ? el.checked : el.value;
     });
-    await save(() => api.put(`/api/admin/plugins/${plugin.id}/config`, values), `${plugin.name} settings saved`).catch(() => {});
+    await save(() => api.put(`/api/admin/plugins/${plugin.id}/config`, values), `${plugin.name} settings saved`, `Couldn't save ${plugin.name} settings`).catch(() => {});
   }
   const fields = plugin.settings.map((s) => {
     const value = plugin.config[s.key];

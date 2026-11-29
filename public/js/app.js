@@ -24,6 +24,7 @@ import { historyStep } from './motion-rules.js';
 import { focusNowStep, focusMoved } from './focus-now-rules.js';
 import { noteStep, beginPageChange, initCapture } from './transitions.js';
 import { initCardMotion } from './card-motion.js';
+import { couldntText } from './toast-text.js';
 
 export const state = watchState({
   status: null,
@@ -661,8 +662,8 @@ async function render() {
       h(
         'div',
         { class: 'empty-state' },
-        h('h1', {}, err.status === 404 ? 'Nothing here' : 'Something went wrong'),
-        h('p', {}, err instanceof TypeError && /fetch|network/i.test(err.message) ? "Can't reach the Atomix server. Check it's still running, then try again." : err.message),
+        h('h1', {}, err.status === 404 ? 'Nothing here' : "Couldn't load this page"), // C5/M17: the text is the server's answer, or "The server didn't answer…"
+        h('p', {}, couldntText(err)),
         // Something that no longer exists won't come back with "Try again": only the way home.
         h('div', { class: 'actions' }, err.status === 404 ? null : h('button', { class: 'btn btn-primary', type: 'button', onClick: () => render() }, 'Try again'), h('a', { class: err.status === 404 ? 'btn btn-primary' : 'btn btn-ghost', href: '#/' }, 'Go home')),
       ),
@@ -843,7 +844,7 @@ async function boot() {
   } catch (err) {
     // No connection (or the server down behind its proxy): open from the device when it has downloads.
     if ((err instanceof TypeError || err.status >= 500) && (await offlineBoot().catch(() => false))) return;
-    main.append(h('div', { class: 'empty-state' }, h('h1', {}, "Can't reach the Atomix server"), h('p', {}, err.message)));
+    main.append(h('div', { class: 'empty-state' }, h('h1', {}, "Couldn't reach the Atomix server"), h('p', {}, couldntText(err)), h('div', { class: 'actions' }, h('button', { class: 'btn btn-primary', type: 'button', onClick: () => location.reload() }, 'Try again'))));
     return;
   }
   keepSnapshot({ status: state.status, themes: state.themes });

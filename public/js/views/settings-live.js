@@ -6,6 +6,7 @@ import { Field, Panel, useSeeded } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
 import { asObject, liveFormProblem, liveErrorField, livePayload } from '../settings-rules.js';
+import { failedToast } from '../toast-text.js';
 
 export async function loadTab() {
   return asObject(await api.get('/api/admin/settings'));
@@ -26,14 +27,14 @@ export function Tab({ data: s }) {
       fields[field].focus();
     };
     const problem = liveFormProblem({ pre: fields.pre.value, post: fields.post.value });
-    if (problem) return say(problem.message, problem.field);
+    if (problem) return say(problem.message, problem.field); // message: the form's own instruction, not a server error
     try {
       const out = await api.put('/api/admin/settings', livePayload({ dir: fields.dir.value, pre: fields.pre.value, post: fields.post.value }));
       fields.pre.value = out.recordPre;
       fields.post.value = out.recordPost;
       toast('Recording settings saved', { type: 'success' });
     } catch (err) {
-      say(err.message, liveErrorField(err.message));
+      say(failedToast("Couldn't save the recording settings", err), liveErrorField(err.message)); // message: only read to pick the field to focus
     }
   }
   return html`<${Panel} title="Recording" class="rec-settings">

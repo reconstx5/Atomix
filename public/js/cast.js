@@ -3,6 +3,7 @@
 import { api } from './api.js';
 import { h, icon, clear } from './dom.js';
 import { art, toast, openDialog, spinner } from './components.js';
+import { failedToast } from './toast-text.js';
 
 const listeners = new Set();
 let profileId = null;
@@ -113,7 +114,7 @@ export async function castCommand(name, args = {}) {
     apply(r?.id || r?.ended ? r : null);
     return r;
   } catch (err) {
-    toast(err.message, { type: 'error' });
+    toast(failedToast("Couldn't control the cast", err), { type: 'error' });
     if (err.status === 404) refreshCast();
     return null;
   }
@@ -156,7 +157,7 @@ export function openCastPicker(target, { position = null, audioIndex = null, sub
     try {
       r = await api.get(`/api/cast/devices${refresh ? '?refresh=1' : ''}`);
     } catch (err) {
-      clear(list).append(h('p', { class: 'cast-empty' }, err.message), refreshRow());
+      clear(list).append(h('p', { class: 'cast-empty' }, failedToast("Couldn't look for devices", err)), refreshRow()); // one line in the picker, with its own Try again row
       return;
     }
     clear(list);
@@ -220,7 +221,7 @@ export function openCastPicker(target, { position = null, audioIndex = null, sub
       const { navigate } = await import('./app.js');
       navigate('#/cast', { replace: Boolean(onStarted) });
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast(`Couldn't cast to ${d.name}`, err), { type: 'error' });
       for (const b of list.querySelectorAll('button')) b.disabled = false;
       row.classList.remove('is-busy');
     }

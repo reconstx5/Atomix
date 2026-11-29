@@ -1,13 +1,15 @@
 // Settings → Profile: Apps (app passwords for Subsonic and Jellyfin apps) and Scrobbling (ListenBrainz, Last.fm); and the
 // Last.fm fields of Settings → Server. Every profile has its own (Kids included); none of it shows another profile's.
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../ui.js';
-import { Button } from '../ui/basics.js';
+import { Button, EmptyNote } from '../ui/basics.js';
 import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { timeAgo } from '../dom.js';
 import { toast, announce } from '../components.js';
 import { appPasswordsAnswer, scrobblersAnswer } from '../settings-rules.js';
 import { useLatest } from './settings-save.js';
+import { wordLabel } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 const when = (ms) => (ms ? timeAgo(ms) : null);
 
@@ -57,7 +59,7 @@ export function MusicAppsCard() {
     try {
       rows = await api.get('/api/me/app-passwords');
     } catch (err) {
-      if (current()) setList({ error: err.message });
+      if (current()) setList({ error: failedToast("Couldn't load your app passwords", err) });
       return;
     }
     if (current() && appPasswordsAnswer(rows)) setList({ rows, focus }); // a list it can't draw: what shows stays
@@ -93,7 +95,7 @@ export function MusicAppsCard() {
       await load();
       setMade({ m, focus: true });
     } catch (err) {
-      say(err.message);
+      say(failedToast("Couldn't add the app password", err));
       field.focus();
     }
   }
@@ -106,7 +108,7 @@ export function MusicAppsCard() {
       <${FormError} error=${error} />
       <div class="inline-fields">
         <${Field} label="Name"><input type="text" name="appName" maxlength="60" autocomplete="off" placeholder="Symfonium on my phone" ref=${name} /><//>
-        <${Button} label="Make password" type="submit" variant="primary" icon="plus" />
+        <${Button} label="Add an app password" type="submit" variant="primary" icon="plus" />
       </div>
     </form>
     <div class="app-made" ref=${madeEl}>
@@ -133,7 +135,8 @@ export function MusicAppsCard() {
         : list?.rows.length
           ? list.rows.map((p) => html`<${AppRow} key=${p.id} p=${p} onRevoked=${revoked} />`)
           : list
-            ? html`<li class="muted app-none">No app passwords yet.</li>`
+            ? // M07: its action is this card's "Add an app password" button.
+              html`<li class="muted app-none"><${EmptyNote} title="No app passwords yet" text="Make one for each music app, such as Infuse or Symfonium, so it never sees your own password." /></li>`
             : null}
     </ul>
   </section>`;
@@ -163,7 +166,7 @@ function AppRow({ p, onRevoked }) {
       await onRevoked(p, row);
     } catch (err) {
       setBusy(false);
-      toast(err.message, { type: 'error' });
+      toast(failedToast(`Couldn't revoke ${p.name}`, err), { type: 'error' });
     }
   }
   const keyDown = (e) => {
@@ -198,14 +201,14 @@ export function ScrobblingCard() {
   const [error, say, hide] = useFormError();
   const token = useRef(null);
   const ask = useLatest();
-  const fail = (err) => say(err.message);
+  const fail = (err, failed) => say(failedToast(failed, err));
   async function load() {
     const current = ask();
     let answer;
     try {
       answer = await api.get('/api/me/scrobblers');
     } catch (err) {
-      if (current()) fail(err);
+      if (current()) fail(err, "Couldn't load your scrobbling");
       return;
     }
     if (current() && scrobblersAnswer(answer)) setSt(answer); // an answer it can't draw: what shows stays
@@ -223,7 +226,7 @@ export function ScrobblingCard() {
       toast(service === 'lastfm' ? 'Disconnected from Last.fm' : 'Disconnected from ListenBrainz');
       await load();
     } catch (err) {
-      fail(err);
+      fail(err, `Couldn't disconnect ${service === 'lastfm' ? 'Last.fm' : 'ListenBrainz'}`);
     }
   }
   async function connectListenBrainz(e) {
@@ -234,7 +237,7 @@ export function ScrobblingCard() {
       toast('Connected to ListenBrainz');
       await load();
     } catch (err) {
-      fail(err);
+      fail(err, "Couldn't connect ListenBrainz");
       token.current?.focus();
     }
   }
@@ -242,10 +245,10 @@ export function ScrobblingCard() {
     try {
       location.href = (await api.post('/api/me/scrobblers/lastfm/start', {})).url;
     } catch (err) {
-      fail(err);
+      fail(err, "Couldn't connect Last.fm");
     }
   }
-  const connected = (s) => html`<div class="inline-fields"><p>${`Connected${s.username ? ` as ${s.username}` : ''}`}</p><${Button} label="Disconnect" variant="ghost" onClick=${() => disconnect(s.service)} /></div>`;
+  const connected = (s) => html`<div class="inline-fields"><p>${`Connected${s.username ? ` as ${s.username}` : ''}`}</p><${Button} label=${wordLabel('disconnectService')} variant="ghost" onClick=${() => disconnect(s.service)} /></div>`;
   const last = (s) => (lastLine(s) ? html`<p class="muted small">${lastLine(s)}</p>` : null);
   const lbs = st?.services.find((x) => x.service === 'listenbrainz');
   const lfs = st?.services.find((x) => x.service === 'lastfm');
@@ -317,7 +320,7 @@ export function QuickConnectCard() {
       toast(`Signed in ${r.device}`, { type: 'success' });
       announce(`Signed in ${r.device}`);
     } catch (err) {
-      say(err.message);
+      say(failedToast("Couldn't approve that code", err));
       field.select();
     }
   }

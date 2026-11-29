@@ -6,6 +6,7 @@ import { Button } from '../ui/basics.js';
 import { Field, Panel } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
+import { failedToast } from '../toast-text.js';
 import { useLatest, useFirstRead } from './settings-save.js';
 
 /** Copy `text`; without the clipboard, select it in `target` instead (an element taken before the wait). */
@@ -23,7 +24,7 @@ async function copy(text, target) {
 
 const hookAddress = (key) => `${location.origin}/api/hooks/arr?key=${key}`;
 /** The address line for the first read's answer: the address, or what went wrong; null for an answer that isn't one. */
-const addressOf = (settled) => (settled.error ? settled.error.message : settled.value !== null && typeof settled.value === 'object' ? hookAddress(settled.value.key) : null);
+const addressOf = (settled) => (settled.error ? failedToast("Couldn't load the address", settled.error) : settled.value !== null && typeof settled.value === 'object' ? hookAddress(settled.value.key) : null);
 
 /**
  * `settings`: the saved server settings (the request address goes in its field once). `first`: the card's first read
@@ -46,9 +47,9 @@ export function DownloadAppsCard({ settings, first }) {
     const field = request.current; // taken before the request: the card may have gone by the time the answer comes
     try {
       await api.put('/api/admin/settings', { requestUrl: field.value.trim() });
-      toast(field.value.trim() ? 'Request address saved' : 'Request button turned off');
+      toast(field.value.trim() ? 'Request address saved' : 'Request button turned off', { type: 'success' });
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast("Couldn't save the request address", err), { type: 'error' });
     }
   }
   async function newAddress() {
@@ -58,7 +59,7 @@ export function DownloadAppsCard({ settings, first }) {
       if (current()) setAddress(hookAddress(key));
       toast('The old address no longer works. Paste the new one into your download apps.');
     } catch (err) {
-      toast(err.message, { type: 'error' });
+      toast(failedToast("Couldn't make a new address", err), { type: 'error' });
     }
   }
   // The card sits inside the Server tab's form: Enter here saves this address, not the whole form.

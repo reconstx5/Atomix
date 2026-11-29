@@ -12,6 +12,8 @@ import { navigate, setTitle, refreshView, isKidsProfile, state as app, canAdmin 
 import { openDialog, confirmDialog, toast, art, field, browseTarget } from '../components.js';
 import { music } from '../music.js';
 import { setBackdrop } from '../backdrop.js';
+import { wordLabel, wordShort, wordTitle } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 export async function load(params) {
   if (params.id && /^#\/collections\//.test(location.hash)) {
@@ -122,17 +124,17 @@ function ListPage({ list }) {
                 await api.patch(`/api/lists/${list.id}`, { shared: !list.shared });
                 toast(list.shared ? 'Kept to you' : 'Shared with everyone');
                 refreshView();
-              }),
+              }, list.shared ? "Couldn't keep the playlist to you" : "Couldn't share the playlist"),
           },
       {
-        label: 'Delete',
+        label: wordShort('deletePlaylist'),
         icon: 'trash',
         onSelect: async () => {
-          if (await confirmDialog('Delete this playlist?', `“${list.name}” will be gone for everyone.`, { confirm: 'Delete playlist', danger: true })) {
+          if (await confirmDialog(wordTitle('deletePlaylist'), `“${list.name}” will be gone for everyone.`, { confirm: wordLabel('deletePlaylist'), danger: true })) {
             await attempt(async () => {
               await api.del(`/api/lists/${list.id}`);
               navigate('#/lists', { replace: true });
-            });
+            }, `Couldn't delete “${list.name}”`);
           }
         },
       },
@@ -161,7 +163,7 @@ function ListPage({ list }) {
             i > 0 ? { label: 'Move up', icon: 'up', onSelect: () => moveItem(list, item, i - 1, rows, show) } : null,
             i < rows.length - 1 ? { label: 'Move down', icon: 'chevronDown', onSelect: () => moveItem(list, item, i + 1, rows, show) } : null,
             {
-              label: 'Remove',
+              label: wordLabel('removeFromPlaylist'),
               icon: 'trash',
               onSelect: () =>
                 attempt(async () => {
@@ -169,7 +171,7 @@ function ListPage({ list }) {
                   const rest = rows.filter((r) => r.id !== item.id);
                   if (!rest.length) return refreshView(); // the page says "Nothing here yet" and Play goes
                   show(rest, (rest[i] || rest[i - 1]).id); // the one that took its place, else the one before
-                }),
+                }, "Couldn't remove it from the playlist"),
             },
             { label: 'Go to title', icon: 'forward', href: `#/item/${item.kind === 'track' ? item.parentId : item.id}` },
           ]}
@@ -188,11 +190,11 @@ function smartLine(list) {
 }
 
 /** Run a list change; a refused or failed one says so instead of silently doing nothing. */
-async function attempt(fn) {
+async function attempt(fn, failed = "Couldn't change the playlist") {
   try {
     await fn();
   } catch (err) {
-    toast(err.message || 'That didn’t work', { type: 'error' });
+    toast(failedToast(failed, err), { type: 'error' });
     if (err.status === 404) navigate('#/lists', { replace: true });
   }
 }
@@ -203,7 +205,7 @@ function moveItem(list, item, position, rows, show) {
     const next = rows.filter((r) => r.id !== item.id);
     next.splice(position, 0, item);
     show(next, item.id); // the page stays where it is and the remote stays on the moved item
-  });
+  }, "Couldn't move that");
 }
 
 function renameList(list) {
@@ -242,7 +244,7 @@ function dragToReorder(ul, list) {
     await attempt(async () => {
       await api.put(`/api/lists/${list.id}/items/${id}/position`, { position });
       refreshView();
-    });
+    }, "Couldn't move that");
   });
 }
 

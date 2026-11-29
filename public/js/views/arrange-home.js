@@ -6,6 +6,8 @@ import { api } from '../api.js';
 import { h, icon, clear } from '../dom.js';
 import { button, toast, announce, openSheet } from '../components.js';
 import { setTitle, state, canAdmin, isKidsProfile } from '../app.js';
+import { wordShort } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 const pinKey = () => `pin-${[...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 
@@ -40,7 +42,7 @@ export async function render(el, params, query) {
       entries = data.rows.map((r) => ({ ...r }));
       moving = null;
       draw();
-      toast(err.message, { type: 'error' });
+      toast(failedToast("Couldn't save the Home order", err), { type: 'error' });
     }
   }
 
@@ -102,7 +104,7 @@ export async function render(el, params, query) {
       save().then(() => list.querySelector(`.arrange-row[data-key="${CSS.escape(e.key)}"] .arrange-show input`)?.focus());
     });
     const remove = e.pin
-      ? button('Remove', {
+      ? button(wordShort('removeFromHome'), {
           icon: 'trash',
           variant: 'ghost',
           attrs: { 'aria-label': `Remove ${e.title}` },

@@ -1,7 +1,7 @@
 // The title page's music parts (v0.30): an album (its songs, by disc) and an artist (their albums). Same elements as
 // the older page; the songs are a TrackList (ui/music.js).
 import { html, useLayoutEffect, useRef } from '../ui.js';
-import { Button } from '../ui/basics.js';
+import { Button, EmptyNote } from '../ui/basics.js';
 import { Art, Grid } from '../ui/cards.js';
 import { TitleArt, Genres, RatingControl } from '../ui/detail.js';
 import { formatRuntime } from '../dom.js';
@@ -88,7 +88,7 @@ export function ArtistPage({ data, more }) {
     html`<div class="detail-body detail-body-flush">
       <section class="detail-section">
         <h2 class="section-pad">Albums</h2>
-        ${albums.length ? html`<${Grid} items=${albums} style="square" />` : html`<p class="muted section-pad">No albums found.</p>`}
+        ${albums.length ? html`<${Grid} items=${albums} style="square" />` : html`<${EmptyNote} class="section-pad" title="No albums yet" text="Atomix hasn't found music files for this artist." />`}
       </section>
     </div>`,
   ];

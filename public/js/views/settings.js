@@ -2,9 +2,9 @@
 // own loadTab() and component. A tab whose data fails to load, or arrives as something it shouldn't be, says so inside
 // the page, under the tab bar.
 import { html, useState, useRef, useCallback, useLayoutEffect, useAppState } from '../ui.js';
-import { Button, EmptyState, Icon } from '../ui/basics.js';
+import { Button, EmptyState, Icon, couldnt } from '../ui/basics.js';
 import { toast } from '../components.js';
-import { visibleTabs, pickTab, loadProblem, LoadProblem, WHAT, isNetworkFailure } from '../settings-rules.js';
+import { visibleTabs, pickTab, loadProblem, loadFailedToast, LoadProblem, WHAT, isNetworkFailure } from '../settings-rules.js';
 import { isModuleMismatch } from '../offline/recover.js';
 import * as profileTab from './settings-profile.js';
 import * as householdTab from './settings-household.js';
@@ -56,11 +56,11 @@ export async function load(params) {
   } catch (err) {
     if (isModuleMismatch(err)) throw err; // two versions of Atomix's files: the router's recovery reloads them
     const what = whatOf(tab.id);
-    if (!what) throw err; // a tab with nothing of its own to load: "Something went wrong", as before
+    if (!what) throw err; // a tab with nothing of its own to load: "Couldn't load this page", as before
     // Reloading or closing the page cancels the requests still loading: wait a moment, as the router does, so a page
-    // that is going away never shows "Can't reach the Atomix server".
+    // that is going away never shows "The server didn't answer".
     if (isNetworkFailure(err)) await new Promise((resolve) => setTimeout(resolve, 400));
-    return { tabId: tab.id, problem: problemOf(err, what) };
+    return { tabId: tab.id, problem: { what, text: problemOf(err, what) } };
   }
 }
 
@@ -94,7 +94,7 @@ export function Screen({ data }) {
 function Content({ data, cls }) {
   if (data.problem) {
     const retry = html`<${Button} label="Try again" variant="primary" onClick=${() => refreshView()} />`;
-    return html`<div class=${cls}><${EmptyState} level=${2} title="Couldn't load this page" text=${data.problem} action=${retry} /></div>`;
+    return html`<div class=${cls}><${EmptyState} level=${2} ...${couldnt(data.problem.what, null, { text: data.problem.text })} action=${retry} /></div>`;
   }
   const entry = TAB[data.tabId];
   if (entry && 'data' in data) return html`<div class=${cls}><${LoadedTab} tab=${entry} id=${data.tabId} first=${data.data} /></div>`;
@@ -119,7 +119,7 @@ function LoadedTab({ tab, id, first }) {
     } catch (err) {
       const what = whatOf(id);
       if (!what) console.error(err); // a tab with nothing of its own to load has nothing to say here
-      else if (alive.current && n === latest.current) toast(problemOf(err, what), { type: 'error' });
+      else if (alive.current && n === latest.current) toast(loadFailedToast((problemOf(err, what), err), what), { type: 'error' }); // problemOf logs a stranger's error
     }
   }, []);
   return html`<${tab.Tab} data=${data} reload=${reload} />`;

@@ -6,6 +6,8 @@ import { h, clear } from '../dom.js';
 import { api } from '../api.js';
 import { navigate, setTitle } from '../app.js';
 import { button, field, rovingRadios } from '../components.js';
+import { wordLabel } from '../word-rules.js';
+import { failedToast } from '../toast-text.js';
 
 const OP_LABELS = {
   is: 'is',
@@ -76,7 +78,7 @@ export async function render(el, params) {
       redraw({ focus: [i, 'rule-op'] });
     });
     const values = valueInputs(rule, def, n);
-    const remove = h('button', { type: 'button', class: 'btn btn-ghost rule-remove', 'aria-label': `Remove rule ${n}` }, 'Remove rule');
+    const remove = h('button', { type: 'button', class: 'btn btn-ghost rule-remove', 'aria-label': `Remove rule ${n}` }, wordLabel('removeRule'));
     remove.addEventListener('click', () => {
       state.rows.splice(i, 1);
       redraw({ focus: state.rows.length ? [Math.min(i, state.rows.length - 1), 'rule-field'] : 'add' });
@@ -153,7 +155,7 @@ export async function render(el, params) {
       const out = editing ? await api.patch(`/api/lists/${list.id}`, body) : await api.post('/api/lists', { kind: 'smart', ...body });
       navigate(`#/lists/${out.id}`, { replace: editing });
     } catch (err) {
-      error.textContent = err.message;
+      error.textContent = failedToast("Couldn't save the smart playlist", err);
       error.hidden = false;
       const n = /^Rule (\d+):/.exec(err.message)?.[1];
       if (n) rulesEl.querySelectorAll('.rule-row')[Number(n) - 1]?.querySelector('select, input')?.focus();

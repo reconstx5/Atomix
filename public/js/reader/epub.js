@@ -8,6 +8,7 @@ import { h, icon, clear } from '../dom.js';
 import { openDialog, openSheet, field, toast } from '../components.js';
 import { state, updatePrefs } from '../app.js';
 import { pageOfOffset, minutesLeft, statusText, bookPercent, deviceKind, WPM } from './paging.js';
+import { failedToast } from '../toast-text.js';
 
 const REPORT_MS = 30_000;
 const THEMES = { light: ['#fbfaf7', '#1b1b1b'], sepia: ['#f3ead7', '#47392a'], dark: ['#121212', '#d8d8d8'] };
@@ -385,7 +386,7 @@ export function openEpubReader(el, { base, data, leave, report = null }) {
       prefs = { ...prefs, ...change };
       relayout();
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => updatePrefs(change).catch((err) => toast(err.message, { type: 'error' })), 300);
+      saveTimer = setTimeout(() => updatePrefs(change).catch((err) => toast(failedToast("Couldn't save your reading settings", err), { type: 'error' })), 300);
     };
     const sizeOut = h('output', {}, `${prefs.readerText || 100}%`);
     const size = h('input', { type: 'range', class: 'reader-text-size', min: '80', max: '200', step: '10', value: String(prefs.readerText || 100), 'aria-label': 'Text size' });

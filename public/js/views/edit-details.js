@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { h, icon } from '../dom.js';
 import { openDialog, field, toast, announce, button } from '../components.js';
 import { refreshView } from '../app.js';
+import { failedToast } from '../toast-text.js';
 
 /** What each field is called for each kind (an artist's title is its Name, its plot a Biography). */
 function labelFor(key, kind) {
@@ -62,7 +63,7 @@ export async function openEditDetails(item, { extraSections = null } = {}) {
   try {
     details = await api.get(`/api/items/${item.id}/details`);
   } catch (err) {
-    toast(err.message, { type: 'error' });
+    toast(failedToast(`Couldn't open the details for “${item.title}”`, err), { type: 'error' });
     return;
   }
   const locked = new Set(details.locked);
@@ -96,7 +97,7 @@ export async function openEditDetails(item, { extraSections = null } = {}) {
                 announce(sentence);
               } catch (err) {
                 e.currentTarget.disabled = false;
-                toast(err.message, { type: 'error' });
+                toast(failedToast(`Couldn't unlock ${label}`, err), { type: 'error' });
               }
             },
           },
@@ -125,8 +126,8 @@ export async function openEditDetails(item, { extraSections = null } = {}) {
       }
       if (!Object.keys(changes).length) return true;
       const updated = await api.patch(`/api/items/${item.id}/details`, { changes });
-      toast(`Saved ${updated.title}`, { type: 'success' });
-      announce(`Saved ${updated.title}`);
+      toast(`${updated.title} saved`, { type: 'success' });
+      announce(`${updated.title} saved`);
       art.changed = false; // the save redraws the page
       refreshView().then(backToMore);
       return true;
@@ -149,7 +150,7 @@ function scoresSection(item, locked, art) {
           variant: 'ghost',
           attrs: { 'aria-label': 'Unlock scores' },
           onClick: async () => {
-            await api.patch(`/api/items/${item.id}/details`, { unlock: ['scores'] }).catch((err) => toast(err.message, { type: 'error' }));
+            await api.patch(`/api/items/${item.id}/details`, { unlock: ['scores'] }).catch((err) => toast(failedToast("Couldn't unlock the scores", err), { type: 'error' }));
             locked.delete('scores');
             art.changed = true;
             announce('Scores unlocked. They fill again at the next refresh.');
@@ -172,7 +173,7 @@ function scoresSection(item, locked, art) {
             draw();
             box.querySelector('button')?.focus();
           } catch (err) {
-            toast(err.message, { type: 'error' });
+            toast(failedToast("Couldn't clear the scores", err), { type: 'error' });
           }
         },
       }),
@@ -214,7 +215,7 @@ function artworkSection(item, locked, state) {
   let options = null;
   const loading = api.get(`/api/items/${item.id}/artwork`).then(
     (o) => (options = o),
-    (err) => (options = { error: err.message }),
+    (err) => (options = { error: failedToast("Couldn't load the artwork choices", err) }),
   );
   function select(i, { focus = false } = {}) {
     tabs.forEach((t, k) => {
@@ -265,7 +266,7 @@ function artworkSection(item, locked, state) {
         announce(`${name} changed`);
         state.changed = true; // the page under the dialog redraws when it closes
       } catch (err) {
-        fail(err.message);
+        fail(failedToast(`Couldn't change the ${name}`, err));
       }
     }
     const fileInput = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', class: 'visually-hidden', tabindex: '-1', 'aria-label': `Upload a ${name.toLowerCase()}` });

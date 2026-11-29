@@ -6,9 +6,10 @@ import { button, emptyState, toast, announce } from '../components.js';
 import { state, setTitle } from '../app.js';
 import { downloads } from '../offline/downloader.js';
 import { openStore } from '../offline/store.js';
-import { stateLabel } from '../offline/ui.js';
+import { stateLabel, failedText, manage, canDownloadHere } from '../offline/ui.js';
 import { isExpired } from '../offline/sync.js';
 import { partAt, resumePoint } from '../spoken-time.js';
+import { wordLabel, wordShort, wordTitle } from '../word-rules.js';
 
 const DAY = 86400_000;
 const trackOrder = (a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || String(a.title).localeCompare(b.title);
@@ -109,14 +110,14 @@ export async function render(el) {
   const elsewhere = h('p', { class: 'dl-elsewhere muted', role: 'status', hidden: true }, 'Downloading in another tab');
   const heading = h('h1', { tabindex: '-1' }, 'Downloads');
   let refocus = null; // after Remove: the rows to put the focus on (the next, else the previous), else the heading
-  const removeAll = button('Remove all', { icon: 'trash', variant: 'ghost', onClick: () => confirmAll() });
-  const confirm = h('div', { class: 'dl-confirm', role: 'group', 'aria-label': 'Remove all downloads?', hidden: true });
+  const removeAll = button(wordShort('removeAllDownloads'), { icon: 'trash', variant: 'ghost', onClick: () => confirmAll() });
+  const confirm = h('div', { class: 'dl-confirm', role: 'group', 'aria-label': wordTitle('removeAllDownloads'), hidden: true });
   el.append(h('div', { class: 'downloads-view page' }, h('header', { class: 'page-head' }, heading, removeAll), banner, elsewhere, space, confirm, body));
   const profileId = () => state.profile?.id ?? downloads.profileId;
 
   function confirmAll() {
     const no = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Cancel');
-    const yes = h('button', { type: 'button', class: 'btn btn-danger' }, 'Remove all downloads');
+    const yes = h('button', { type: 'button', class: 'btn btn-danger' }, wordLabel('removeAllDownloads'));
     no.addEventListener('click', () => {
       confirm.hidden = true;
       removeAll.focus();
@@ -133,6 +134,15 @@ export async function render(el) {
     no.focus();
   }
 
+  /** Try again: its row (with its button) goes and comes back, so once the request is answered the focus goes to the row's first button, else the heading. */
+  async function tryAgain(e) {
+    await manage({ id: e.itemId, title: e.title, kind: e.kind });
+    const at = document.activeElement;
+    if (at !== document.body && at?.dataset?.key !== `retry:${e.itemId}`) return; // the person has moved on
+    refocus = [e.itemId];
+    onChange();
+  }
+
   const posters = [];
   let current = []; // this profile's downloads, as last drawn
   function row(e) {
@@ -146,7 +156,7 @@ export async function render(el) {
     const ready = e.status === 'ready' && !expired;
     const busy = ['preparing', 'downloading', 'waiting'].includes(e.status);
     const title = e.kind === 'episode' && e.episode != null ? `${e.title}` : e.title;
-    const meta = ready || expired ? [e.quality ? `${e.quality}p` : null, formatBytes(e.size), expiresText(e)].filter(Boolean).join(' · ') : stateLabel(e) + (e.error && e.status === 'failed' ? ` — ${e.error}` : '');
+    const meta = ready || expired ? [e.quality ? `${e.quality}p` : null, formatBytes(e.size), expiresText(e)].filter(Boolean).join(' · ') : stateLabel(e, title);
     const actions = h(
       'div',
       { class: 'dl-actions' },
@@ -154,7 +164,9 @@ export async function render(el) {
       ready || expired ? button(e.kind === 'book' || e.kind === 'comic' ? 'Read' : 'Play', { icon: 'play', variant: 'secondary', onClick: () => playEntry(e, current, { from: e.kind === 'chapter' ? (e.book?.parts?.find((p) => p.id === e.itemId)?.start ?? 0) : null }), attrs: { 'aria-label': `${e.kind === 'book' || e.kind === 'comic' ? 'Read' : 'Play'} ${title}`, 'data-key': `play:${e.itemId}` } }) : null,
       busy ? button('Pause', { variant: 'ghost', onClick: () => downloads.pause(e.itemId), attrs: { 'aria-label': `Pause ${title}`, 'data-key': `pause:${e.itemId}` } }) : null,
       e.status === 'paused' ? button('Resume', { variant: 'ghost', onClick: () => downloads.resume(e.itemId), attrs: { 'aria-label': `Resume ${title}`, 'data-key': `resume:${e.itemId}` } }) : null,
-      button('Remove', {
+      // M14: Try again is the title page's own retry (manage() starts a failed download over).
+      e.status === 'failed' && canDownloadHere() ? button('Try again', { icon: 'refresh', variant: 'ghost', onClick: () => tryAgain(e), attrs: { 'aria-label': `Try again: ${title}`, 'data-key': `retry:${e.itemId}` } }) : null,
+      button(wordShort('removeDownload'), {
         icon: 'trash',
         variant: 'ghost',
         onClick: (ev) => {
@@ -170,7 +182,7 @@ export async function render(el) {
       'li',
       { class: 'dl-row', dataset: { status: e.status, id: e.itemId } },
       poster,
-      h('div', { class: 'dl-text' }, h('strong', { class: 'dl-title' }, title), e.kind === 'episode' && e.episode != null ? h('span', { class: 'muted small' }, episodeLabel(e)) : null, h('span', { class: 'muted small dl-meta' }, meta)),
+      h('div', { class: 'dl-text' }, h('strong', { class: 'dl-title' }, title), e.kind === 'episode' && e.episode != null ? h('span', { class: 'muted small' }, episodeLabel(e)) : null, h('span', { class: 'muted small dl-meta' }, meta), e.status === 'failed' && !expired ? h('span', { class: 'muted small dl-why' }, failedText(e)) : null),
       actions,
     );
   }

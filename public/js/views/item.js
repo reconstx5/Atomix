@@ -19,6 +19,7 @@ import { downloadSheetItem } from '../offline/ui.js';
 import { resumeInfo, selectedSeasonId, introText, isWatched } from '../item-rules.js';
 import { Seasons } from './item-show.js';
 import { AlbumPage, ArtistPage } from './item-music.js';
+import { failedToast } from '../toast-text.js';
 
 /** An older page (book, podcast, audiobook) drawn into a detached element; the screen puts its nodes on the page. */
 async function older(load, params, query, data) {
@@ -229,7 +230,7 @@ function TitlePage({ data }) {
           <${MediaChips} item=${item} />
           <${Genres} genres=${item.genres} />
           ${item.tagline ? html`<p class="tagline">${item.tagline}</p>` : null}
-          ${item.overview ? html`<p class="overview" data-rise="1">${item.overview}</p>` : html`<p class="overview muted" data-rise="1">No description yet.</p>`}
+          ${item.overview ? html`<p class="overview" data-rise="1">${item.overview}</p>` : html`<p class="overview muted" data-rise="1">No description yet</p>`}
           ${r?.left ? html`<p class="muted small">${`${formatRuntime(r.left / 60)} left`}</p>` : null}
           <div class="actions" data-rise="2">${actions}</div>
           ${orbit && canRate(item) ? html`<${RatingControl} item=${item} />` : null}
@@ -276,7 +277,7 @@ async function identifyDialog(item) {
         results.append(h('li', {}, btn));
       }
     } catch (err) {
-      clear(results).append(h('li', { class: 'form-error' }, err.message));
+      clear(results).append(h('li', { class: 'form-error' }, failedToast("Couldn't look up matches", err)));
     }
   }
 
@@ -290,6 +291,7 @@ async function identifyDialog(item) {
   search();
   await openDialog({
     title: `Fix match for “${item.title}”`,
+    failed: `Couldn't match “${item.title}”`,
     wide: true,
     body: h('div', {}, h('div', { class: 'identify-search' }, queryInput, yearInput, searchBtn), results),
     actions: [
@@ -302,7 +304,7 @@ async function identifyDialog(item) {
         return false;
       }
       await api.post(`/api/items/${item.id}/identify`, { tmdbId: chosen });
-      toast('Updated');
+      toast('Match saved', { type: 'success' });
       refreshView();
       return true;
     },
@@ -324,6 +326,7 @@ async function introDialog(item, current) {
   actions.push({ label: 'Save', value: 'save', variant: 'primary' });
   await openDialog({
     title: `Intro for ${episodeLabel(item)}`,
+    failed: "Couldn't save the intro",
     body: h(
       'div',
       { class: 'stack' },
@@ -346,7 +349,7 @@ async function introDialog(item, current) {
         toast('Intro saved', { type: 'success' });
       } else if (value === 'none') {
         await api.put(`/api/items/${item.id}/markers/intro`, { none: true, applyToSeason });
-        toast('Saved: no intro', { type: 'success' });
+        toast('Intro cleared', { type: 'success' });
       } else if (value === 'detect') {
         await api.post(`/api/items/${item.id}/markers/detect`, {});
         toast('Looking for the intro again — this can take a minute');
