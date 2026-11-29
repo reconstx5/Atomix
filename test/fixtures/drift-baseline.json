@@ -1,19 +1,8 @@
 {
- "S00-01": {
-  "public/css/app.css": 110,
-  "public/css/orbit.css": 10
- },
- "S00-02": {
-  "public/css/app.css": 515,
-  "public/css/orbit.css": 44
- },
- "S00-03": {
-  "public/css/app.css": 51,
-  "public/css/orbit.css": 12
- },
- "S00-04": {
-  "public/css/app.css": 104
- },
+ "S00-01": {},
+ "S00-02": {},
+ "S00-03": {},
+ "S00-04": {},
  "S00-05": {
   "public/css/app.css": 36,
   "public/css/orbit.css": 11

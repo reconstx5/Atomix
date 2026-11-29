@@ -7,13 +7,101 @@
    --px is 1px on a 1080p TV and never less than 0.72px (laptops). Phones and portrait screens
    (narrower than 1000px, or taller than wide) have no rail and use --px: 0.4px. */
 
+/* ---------- Type: today's app.css sizes (polish P1-2) ----------
+   app.css sizes text with the --fs-* tokens; Orbit has its own --t-* scale, so each tokenised app.css rule keeps its
+   old size here: the same selector (:where() adds no specificity), after app.css and before Orbit's own rules and
+   theme.css, so the cascade is today's. */
+:where(html[data-layout="orbit"]) body { font-size: 1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) h2 { font-size: 1.25rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) h3 { font-size: 1.05rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .small { font-size: 0.875rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .brand { font-size: 1.12rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .nav-link { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .btn { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .btn-sm { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])), :where(html[data-layout="orbit"]) select, :where(html[data-layout="orbit"]) textarea { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) textarea { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .field > label, :where(html[data-layout="orbit"]) .field-label { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .hint { font-size: 0.82rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .chip { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .eyebrow { font-size: 0.75rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .art-placeholder { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .card-title { font-size: 0.92rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .card-sub { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .badge { font-size: 0.75rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .row-title { font-size: 1.15rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .meta-line { font-size: 0.92rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .overview { font-size: 1.02rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .episode-info h3 { font-size: 1.02rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .episode-overview { font-size: 0.92rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .lock-badge { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .search-box .search-input { font-size: 1.15rem !important; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .addon-tile .card-title { font-size: 1.05rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .auth-brand { font-size: 1.3rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .table th { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .theme-desc { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .seek-wrap .time { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .mode-badge { font-size: 0.72rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .menu-title { font-size: 0.75rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .menu-empty { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .menu-item { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .menu-item small { font-size: 0.75rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .menu-heading { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .player-info { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .player-info h2 { font-size: 1.05rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .upnext h2 { font-size: 1.15rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .skip-intro { font-size: 1.05rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+@media (max-width: 720px) { :where(html[data-layout="orbit"]) .seek-wrap .time { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */ }
+:where(html[data-layout="orbit"]) .picker-brand { font-size: 1.1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .picker-name { font-size: 1.1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .library-picker legend { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .menu-result-label { font-size: 0.88rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .track-sub { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .track-time { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .disc-head { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .mini-sub { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .mini-time { font-size: 0.75rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .spot-overview { font-size: 1.02rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .spot-resume { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .media-flags li { font-size: 0.78rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .card-tag { font-size: 0.75rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .nav-clock { font-size: 1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .nav-clock-date { font-size: 0.72rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .player-ends { font-size: 1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .toggle-hint { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .row-subtitle { font-size: 0.86rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .server-info h3 { font-size: 1.05rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .server-state { font-size: 0.88rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .np-queue h2 { font-size: 1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .cast-pill-label { font-size: 0.78rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .cast-pill.is-ended .cast-pill-title { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .remote-seek-wrap .time { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .remote-upnext-title { font-size: 1.15rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .cast-devices-title { font-size: 1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .seek-preview-step { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .live-initials { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .live-radio { font-size: 0.7rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .live-cant { font-size: 0.7rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .guide-ruler span { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .guide-time { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .live-badge { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .player-channels-title { font-size: 1.2rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .live-card .card-live { font-size: 0.7rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .dl-group h4 { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .byline { font-size: 1.08rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .byline.muted { font-size: 0.95rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .episode-row .episode-title { font-size: 1.02rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .episode-row .episode-overview { font-size: 0.92rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .chapter-time { font-size: 0.9rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+:where(html[data-layout="orbit"]) .reader-status { font-size: 0.78rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
+
 /* ---------- Sizes ---------- */
 html[data-layout="orbit"] {
   --px: clamp(0.72px, calc(100vw / 1920), 2px);
-  font-size: max(0.75rem, calc(22 * var(--px)));
+  font-size: max(0.75rem, calc(22 * var(--px))); /* off-scale: Orbit's root size, its own calc(N * --px) scale */
 }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
-  html[data-layout="orbit"] { --px: 0.4px; font-size: 16px; }
+  html[data-layout="orbit"] { --px: 0.4px; font-size: 16px; } /* off-scale: Orbit's phone root size (its --px is fixed there) */
 }
 
 /* ---------- The rail: the page fills the screen; the menu floats in a rail on the left (TVs 168, laptops 112) ---------- */
@@ -77,7 +165,7 @@ body[data-layout="orbit"] .brand {
   display: flex; align-items: center; gap: calc(14 * var(--px)); padding: 0;
 }
 body[data-layout="orbit"] .brand .logo-mark svg { width: calc(48 * var(--px)); height: calc(48 * var(--px)); }
-body[data-layout="orbit"] .brand-name { display: none; font-size: calc(26 * var(--px)); font-weight: 600; }
+body[data-layout="orbit"] .brand-name { display: none; font-size: calc(26 * var(--px)); font-weight: 600; } /* off-scale: Orbit's own calc(N * --px) scale */
 html.menu-open body[data-layout="orbit"] .brand-name { display: inline; }
 body[data-layout="orbit"] .orbit-menu {
   position: fixed; z-index: 2; top: 50%; left: calc((var(--win-l) - var(--menu-w)) / 2); transform: translateY(-50%);
@@ -100,8 +188,8 @@ body[data-layout="orbit"] .orbit-more { display: none; }
 :where(body[data-layout="orbit"] .orbit-more-btn, body[data-layout="orbit"] .orbit-more-libs) { width: 100%; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 /* The More panel: one row per entry, names wrap rather than widen the screen. */
 body[data-layout="orbit"] .dialog:has(.orbit-more-list) { max-width: calc(100vw - 24px); }
-body[data-layout="orbit"] .orbit-more-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-body[data-layout="orbit"] .orbit-more-link { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 6px 14px; border-radius: 14px; color: inherit; text-decoration: none; }
+body[data-layout="orbit"] .orbit-more-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; } /* off-scale: Orbit's own spacing */
+body[data-layout="orbit"] .orbit-more-link { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 6px 14px; border-radius: 14px; color: inherit; text-decoration: none; } /* off-scale: Orbit's own spacing and radius */
 body[data-layout="orbit"] .orbit-more-link span { min-width: 0; overflow-wrap: anywhere; }
 body[data-layout="orbit"] .orbit-more-link .icon { flex: none; }
 body[data-layout="orbit"] .orbit-more-link[aria-current="page"] { background: var(--surface); }
@@ -109,7 +197,7 @@ body[data-layout="orbit"] .orbit-more-link[aria-current="page"] .icon { color: v
 body[data-layout="orbit"] .orbit-more-link:hover { background: var(--surface); }
 body[data-layout="orbit"] .orbit-menu .nav-link {
   position: relative; height: max(44px, calc(64 * var(--px))); padding: 0 calc(19 * var(--px)); gap: calc(16 * var(--px));
-  border-radius: 999px; font-size: var(--t-body); overflow: hidden;
+  border-radius: var(--r-full); font-size: var(--t-body); overflow: hidden;
 }
 body[data-layout="orbit"] .orbit-menu .nav-link .icon { flex: none; width: calc(26 * var(--px)); height: calc(26 * var(--px)); }
 body[data-layout="orbit"] .orbit-menu .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity 220ms var(--ease); }
@@ -128,26 +216,26 @@ body[data-layout="orbit"] .orbit-menu:hover .nav-link[aria-current="page"]::afte
 html.kbd body[data-layout="orbit"] .orbit-menu:focus-within .nav-link[aria-current="page"]::after { top: calc(50% - 4 * var(--px)); right: calc(22 * var(--px)); }
 body[data-layout="orbit"] .orbit-cluster {
   position: fixed; z-index: 2; top: calc(36 * var(--px)); right: calc(52 * var(--px));
-  display: flex; align-items: center; gap: calc(16 * var(--px)); height: max(44px, calc(56 * var(--px))); padding: 0 calc(8 * var(--px)) 0 calc(24 * var(--px)); border-radius: 999px;
+  display: flex; align-items: center; gap: calc(16 * var(--px)); height: max(44px, calc(56 * var(--px))); padding: 0 calc(8 * var(--px)) 0 calc(24 * var(--px)); border-radius: var(--r-full);
 }
 body[data-layout="orbit"] .orbit-cluster .nav-clock { padding: 0; flex-direction: row; font-size: var(--t-meta); }
 body[data-layout="orbit"] .orbit-cluster .nav-clock-date { display: none; }
 body[data-layout="orbit"] :is(.orbit-profile, .orbit-tool) { text-decoration: none; }
 body[data-layout="orbit"] .orbit-tool { display: none; }
 body[data-layout="orbit"] .orbit-profile { display: grid; border-radius: 50%; }
-body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * var(--px))); height: max(32px, calc(40 * var(--px))); border-radius: 50%; font-size: max(14px, calc(18 * var(--px))); }
+body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * var(--px))); height: max(32px, calc(40 * var(--px))); border-radius: 50%; font-size: max(14px, calc(18 * var(--px))); } /* off-scale: Orbit's own calc(N * --px) scale (avatar initial) */
 
 /* ---------- Phones and portrait screens: no frame; the menu is a dock at the bottom ---------- */
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] { --gutter: 20px; }
-  body[data-layout="orbit"].signed-in main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
-  body[data-layout="orbit"][data-view="page"] .view { padding-top: calc(72px + env(safe-area-inset-top)); }
+  body[data-layout="orbit"].signed-in main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"][data-view="page"] .view { padding-top: calc(72px + env(safe-area-inset-top)); } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] :is(.backdrop, .scrim) { inset: 0 0 auto 0; height: 64vh; }
   html[data-layout="orbit"] .environment canvas { display: none; }
   body[data-layout="orbit"] .brand, body[data-layout="orbit"] .app-header::before { display: none; }
   body[data-layout="orbit"] .orbit-menu {
     top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
-    width: max-content; max-width: calc(100vw - 24px); max-height: none; flex-direction: row; overflow: hidden; padding: 8px; gap: 4px; border-radius: 999px;
+    width: max-content; max-width: calc(100vw - 24px); max-height: none; flex-direction: row; overflow: hidden; padding: 8px; gap: 4px; border-radius: var(--r-full); /* off-scale: Orbit's own spacing */
   }
   /* The dock (v0.24): Home, Search, the first three libraries and More, in one row that never scrolls. */
   body[data-layout="orbit"] :is(.orbit-list, .orbit-pinned) { display: contents; }
@@ -155,8 +243,8 @@ body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * va
   body[data-layout="orbit"] .orbit-menu li.orbit-more { display: block; order: 1; }
   body[data-layout="orbit"] .orbit-list > li:first-child { order: -2; }
   body[data-layout="orbit"] .orbit-pinned > li:has([data-nav="search"]) { order: -1; }
-  html.menu-open body[data-layout="orbit"] .orbit-menu, body[data-layout="orbit"] .orbit-menu:hover, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within { width: max-content; padding: 8px; }
-  body[data-layout="orbit"] .orbit-menu .nav-link { height: 48px; padding: 0 14px; gap: 8px; }
+  html.menu-open body[data-layout="orbit"] .orbit-menu, body[data-layout="orbit"] .orbit-menu:hover, html.kbd body[data-layout="orbit"] .orbit-menu:focus-within { width: max-content; padding: 8px; } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"] .orbit-menu .nav-link { height: 48px; padding: 0 14px; gap: 8px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .orbit-menu .nav-link .icon { width: 22px; height: 22px; }
   body[data-layout="orbit"] .orbit-menu .nav-label { display: none; opacity: 1; }
   /* Toasts sit above the dock (and above the mini-player or cast pill when one shows). */
@@ -165,7 +253,7 @@ body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * va
   /* The settings sections swipe sideways: the edges fade so it's clear there's more. */
   body[data-layout="orbit"] .settings-tabs { -webkit-mask-image: linear-gradient(90deg, transparent 0, black var(--gutter), black calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent 0, black var(--gutter), black calc(100% - 28px), transparent); }
   body[data-layout="orbit"] .orbit-menu .nav-link[aria-current="page"]::after { display: none; }
-  body[data-layout="orbit"] .orbit-cluster { top: calc(12px + env(safe-area-inset-top)); right: 12px; height: 48px; padding: 0 4px; gap: 4px; }
+  body[data-layout="orbit"] .orbit-cluster { top: calc(12px + env(safe-area-inset-top)); right: 12px; height: 48px; padding: 0 4px; gap: 4px; } /* off-scale: Orbit's own spacing */
   /* Scrolling down hides it (html.pill-hidden, v0.24); anything in it with focus brings it back. Reduced motion
      (the system's or the profile's) cuts the slide to nothing, as for every transition (app.css). */
   body[data-layout="orbit"] .orbit-cluster { transition: transform 200ms var(--ease); }
@@ -173,10 +261,10 @@ body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * va
   body[data-layout="orbit"] .orbit-cluster .nav-clock { display: none; }
   body[data-layout="orbit"] .orbit-tool { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
   /* Settings: the sections are a row of chips you can swipe, the panel is full width, Save clears the dock. */
-  body[data-layout="orbit"] .settings-layout { grid-template-columns: 1fr; gap: 16px; }
-  body[data-layout="orbit"] .settings-tabs { position: static; flex-direction: row; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)); padding: 4px var(--gutter); }
+  body[data-layout="orbit"] .settings-layout { grid-template-columns: 1fr; gap: 16px; } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"] .settings-tabs { position: static; flex-direction: row; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)); padding: 4px var(--gutter); } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .settings-tabs::-webkit-scrollbar { display: none; }
-  body[data-layout="orbit"] .settings-tab { flex: none; min-height: 40px; padding: 0 14px; }
+  body[data-layout="orbit"] .settings-tab { flex: none; min-height: 40px; padding: 0 14px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .settings-tab[aria-current="page"] { box-shadow: none; }
   body[data-layout="orbit"] .settings-content { max-width: none; }
   body[data-layout="orbit"] .sticky-actions { bottom: calc(96px + env(safe-area-inset-bottom)); }
@@ -190,7 +278,7 @@ body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * va
   body[data-layout="orbit"] .orbit-menu .nav-link[aria-current="page"] .nav-label { display: inline-block; max-width: calc(100vw - 380px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 }
 @media (max-width: 400px) {
-  body[data-layout="orbit"] .orbit-menu .nav-link { padding: 0 12px; }
+  body[data-layout="orbit"] .orbit-menu .nav-link { padding: 0 12px; } /* off-scale: Orbit's own spacing */
 }
 
 /* ---------- Home and rows ---------- */
@@ -263,7 +351,7 @@ body[data-layout="orbit"] .scrim { --scrim-run-x: 100%; }
   body[data-layout="orbit"] .scrim { --scrim-run-y: 100%; --scrim-edge-x: 100%; }
 }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
-  body[data-layout="orbit"] .music-header .detail-inner { flex-direction: column; align-items: flex-start; gap: 20px; }
+  body[data-layout="orbit"] .music-header .detail-inner { flex-direction: column; align-items: flex-start; gap: 20px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .music-header .detail-poster { width: 200px; }
   body[data-layout="orbit"] .episode-row { grid-auto-columns: 240px; }
   body[data-layout="orbit"] .episode-about { flex-direction: column; align-items: flex-start; }
@@ -295,8 +383,8 @@ body[data-layout="orbit"] .player[data-controls="hidden"] .skip-intro { bottom: 
 body[data-layout="orbit"] .player-notice { top: auto; left: auto; bottom: calc(240 * var(--px)); transform: none; }
 body[data-layout="orbit"] .player[data-controls="visible"] .subtitle-layer { bottom: max(8%, calc(260 * var(--px))); }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
-  body[data-layout="orbit"] .player-controls { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 14px 14px 10px; border-radius: 26px; }
-  body[data-layout="orbit"] .player-menu { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-height: 70vh; border-radius: 26px; }
+  body[data-layout="orbit"] .player-controls { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 14px 14px 10px; border-radius: 26px; } /* off-scale: Orbit's own spacing and radius */
+  body[data-layout="orbit"] .player-menu { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-height: 70vh; border-radius: 26px; } /* off-scale: Orbit's own radius */
 }
 
 /* ---------- Up next ---------- */
@@ -321,7 +409,7 @@ body[data-layout="orbit"] .mini-center { grid-area: center; }
 body[data-layout="orbit"] .mini:not(:focus-within, :hover) :is(.mini-seek, .mini-side, .mini-buttons > :not(.mbtn-play)) { display: none; }
 body[data-layout="orbit"] .mini:is(:focus-within, :hover) { width: calc(560 * var(--px)); grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "center" "side"; row-gap: calc(12 * var(--px)); padding: calc(20 * var(--px)); }
 body[data-layout="orbit"] .mini:is(:focus-within, :hover) .mini-side { grid-area: side; justify-content: center; }
-body[data-layout="orbit"] .mini-line { display: block; position: absolute; top: auto; left: calc(98 * var(--px)); right: calc(86 * var(--px)); bottom: calc(14 * var(--px)); height: max(3px, calc(4 * var(--px))); border-radius: 2px; overflow: hidden; }
+body[data-layout="orbit"] .mini-line { display: block; position: absolute; top: auto; left: calc(98 * var(--px)); right: calc(86 * var(--px)); bottom: calc(14 * var(--px)); height: max(3px, calc(4 * var(--px))); border-radius: 2px; overflow: hidden; } /* off-scale: Orbit's own radius */
 body[data-layout="orbit"] .mini:is(:focus-within, :hover) .mini-line { display: none; }
 /* Room at the bottom of the page so the pill never covers the last row. */
 html.has-mini body[data-layout="orbit"].signed-in main { padding-bottom: 0; }
@@ -329,7 +417,7 @@ html.has-mini body[data-layout="orbit"] :is(.view:not(.home-view), .home-rows) {
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] .mini { left: 12px !important; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); width: auto; }
   body[data-layout="orbit"] .mini:is(:focus-within, :hover) { width: auto; }
-  html.has-mini body[data-layout="orbit"].signed-in main { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
+  html.has-mini body[data-layout="orbit"].signed-in main { padding-bottom: calc(190px + env(safe-area-inset-bottom)); } /* off-scale: Orbit's own spacing */
 }
 
 /* ---------- Lists: a list page is a column of rows the remote walks; the Lists page is poster grids ---------- */
@@ -354,14 +442,14 @@ body[data-layout="orbit"] .trailer-view { padding: calc(60 * var(--px)) var(--gu
 @media (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] .nowplaying-view { min-height: calc(100dvh - 192 * var(--px)); gap: calc(24 * var(--px)); }
   body[data-layout="orbit"] .np-main { grid-template-columns: calc(360 * var(--px)) minmax(0, 1fr) calc(420 * var(--px)); gap: calc(48 * var(--px)); }
-  body[data-layout="orbit"] .lyric-line { font-size: max(14px, calc(30 * var(--px))); padding: calc(4 * var(--px)) calc(14 * var(--px)); }
-  body[data-layout="orbit"] .lyric-line.is-current { font-size: max(16px, calc(40 * var(--px))); }
+  body[data-layout="orbit"] .lyric-line { font-size: max(14px, calc(30 * var(--px))); padding: calc(4 * var(--px)) calc(14 * var(--px)); } /* off-scale: Orbit's own calc(N * --px) scale (lyrics) */
+  body[data-layout="orbit"] .lyric-line.is-current { font-size: max(16px, calc(40 * var(--px))); } /* off-scale: Orbit's own calc(N * --px) scale (lyrics) */
   body[data-layout="orbit"] .np-title { font-size: var(--t-section); }
 }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   /* The transport stays in view above the dock while the lyrics scroll. */
   body[data-layout="orbit"] .nowplaying-view { min-height: 0; }
-  body[data-layout="orbit"] .np-transport { position: sticky; bottom: calc(80px + env(safe-area-inset-bottom)); padding-top: 8px; padding-bottom: 8px; background: var(--bg); z-index: 2; }
+  body[data-layout="orbit"] .np-transport { position: sticky; bottom: calc(80px + env(safe-area-inset-bottom)); padding-top: 8px; padding-bottom: 8px; background: var(--bg); z-index: 2; } /* off-scale: Orbit's own spacing */
 }
 
 /* ---------- Casting: the pill floats where the mini-player does (above it when both show); the Remote is a TV page ---------- */
@@ -372,7 +460,7 @@ body[data-layout="orbit"] .cast-pill {
 html.has-mini body[data-layout="orbit"] .cast-pill { bottom: calc(36 * var(--px) + 112 * var(--px)); }
 body[data-layout="orbit"] .cast-pill-art { width: max(40px, calc(60 * var(--px))); height: max(40px, calc(60 * var(--px))); }
 body[data-layout="orbit"] .cast-pill-label { font-size: var(--t-caption); }
-body[data-layout="orbit"] .cast-pill-title { font-size: max(13px, calc(18 * var(--px))); }
+body[data-layout="orbit"] .cast-pill-title { font-size: max(13px, calc(18 * var(--px))); } /* off-scale: Orbit's own calc(N * --px) scale */
 body[data-layout="orbit"] .cast-pill-open:focus-visible { box-shadow: var(--ring); }
 html.has-cast body[data-layout="orbit"] :is(.view:not(.home-view), .home-rows) { padding-bottom: calc(150 * var(--px)); }
 body[data-layout="orbit"] .cast-device { min-height: max(48px, calc(72 * var(--px))); padding: 0 calc(20 * var(--px)); border-radius: calc(20 * var(--px)); font-size: var(--t-body); }
@@ -384,8 +472,8 @@ body[data-layout="orbit"] .remote-upnext { border-radius: calc(24 * var(--px)); 
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] .cast-pill { left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); max-width: none; }
   html.has-mini body[data-layout="orbit"] .cast-pill { bottom: calc(80px + 96px + env(safe-area-inset-bottom)); }
-  html.has-cast body[data-layout="orbit"].signed-in main { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
-  body[data-layout="orbit"] .remote-main { grid-template-columns: 1fr; gap: 18px; padding-block: 12px; }
+  html.has-cast body[data-layout="orbit"].signed-in main { padding-bottom: calc(190px + env(safe-area-inset-bottom)); } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"] .remote-main { grid-template-columns: 1fr; gap: 18px; padding-block: 12px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .remote-art { width: min(220px, 56vw); margin-inline: auto; }
 }
 body[data-layout="orbit"] .remote-body { padding: calc(32 * var(--px)); border-radius: calc(32 * var(--px)); }
@@ -406,14 +494,14 @@ body[data-layout="orbit"] .live-wall {
 }
 @media (max-width: 1599px) { body[data-layout="orbit"] .live-wall { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
-  body[data-layout="orbit"] .live-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 16px 24px; }
+  body[data-layout="orbit"] .live-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 16px 24px; } /* off-scale: Orbit's own spacing */
 }
 body[data-layout="orbit"] .live-wall .live-item { display: block; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto var(--item-h, calc(240 * var(--px))); }
 body[data-layout="orbit"] .live-wall .live-card {
   position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; overflow: hidden;
   border-radius: calc(18 * var(--px)); font: inherit; text-align: left; cursor: pointer;
 }
-@media not all and (min-width: 1000px) and (orientation: landscape) { body[data-layout="orbit"] .live-wall .live-card { border-radius: 10px; } }
+@media not all and (min-width: 1000px) and (orientation: landscape) { body[data-layout="orbit"] .live-wall .live-card { border-radius: 10px; } } /* off-scale: Orbit's own radius */
 body[data-layout="orbit"] .live-card-art, body[data-layout="orbit"] .live-card-shade { position: absolute; inset: 0; }
 body[data-layout="orbit"] .live-card-art { display: grid; place-items: center; }
 body[data-layout="orbit"] .live-card-art img.is-programme { width: 100%; height: 100%; object-fit: cover; }
@@ -426,14 +514,14 @@ body[data-layout="orbit"] .live-card-text {
   position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: calc(6 * var(--px));
   padding: calc(14 * var(--px)) calc(18 * var(--px)) calc(16 * var(--px)); min-width: 0;
 }
-@media not all and (min-width: 1000px) and (orientation: landscape) { body[data-layout="orbit"] .live-card-text { padding: 6px 8px 8px; gap: 3px; } }
+@media not all and (min-width: 1000px) and (orientation: landscape) { body[data-layout="orbit"] .live-card-text { padding: 6px 8px 8px; gap: 3px; } } /* off-scale: Orbit's own spacing */
 body[data-layout="orbit"] .live-card-name, body[data-layout="orbit"] .live-card-title, body[data-layout="orbit"] .live-card-next {
   display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 body[data-layout="orbit"] .live-wall .live-card .live-bar { height: calc(4 * var(--px)); min-height: 2px; }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   /* Phones: the text takes most of a small card, so the logo sits in the top third, clear of the words. */
-  body[data-layout="orbit"] .live-card-art.is-logo { place-items: start center; padding: 8px 0 0; }
+  body[data-layout="orbit"] .live-card-art.is-logo { place-items: start center; padding: 8px 0 0; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .live-card-art .live-logo-xl { width: 34%; height: 28%; min-height: 0; min-width: 0; }
 }
 
@@ -470,19 +558,19 @@ body[data-layout="orbit"] .live-spot-sub { margin: 0; }
 /* Phones and upright tablets: a short banner (logo, title, progress, Watch live) above one swipeable chip row. */
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] .live-view.has-spot { padding-top: 0; }
-  body[data-layout="orbit"] .live-view.has-spot .live-spot { padding: 64px 16px 8px; }
+  body[data-layout="orbit"] .live-view.has-spot .live-spot { padding: 64px 16px 8px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .live-view.has-spot :is(.live-spot-desc, .live-spot-sub, .live-spot-start) { display: none; }
   body[data-layout="orbit"] .live-view.has-spot .live-spot-actions .btn:not(.live-spot-watch) { display: none; }
-  body[data-layout="orbit"] .live-spot-inner { gap: 6px; }
-  body[data-layout="orbit"] .live-spot-actions { margin-top: 4px; }
-  body[data-layout="orbit"] .live-toolbar { padding: 8px 16px 0; flex-direction: column; align-items: stretch; gap: 8px; }
+  body[data-layout="orbit"] .live-spot-inner { gap: 6px; } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"] .live-spot-actions { margin-top: 4px; } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"] .live-toolbar { padding: 8px 16px 0; flex-direction: column; align-items: stretch; gap: 8px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .live-toolbar .live-groups { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
   body[data-layout="orbit"] .live-toolbar .live-groups .pill { flex: none; }
   body[data-layout="orbit"] .live-toolbar .actions { order: -1; justify-content: flex-end; }
 }
 /* content-visibility clips paint to each item, so the item reaches past its card far enough for the 1.05 grow and the 9px ring. */
 body[data-layout="orbit"] .live-wall .live-item { padding: calc(26 * var(--px)); margin: calc(-26 * var(--px)); }
-@media not all and (min-width: 1000px) and (orientation: landscape) { body[data-layout="orbit"] .live-wall .live-item { padding: 12px; margin: -12px; } }
+@media not all and (min-width: 1000px) and (orientation: landscape) { body[data-layout="orbit"] .live-wall .live-item { padding: 12px; margin: -12px; } } /* off-scale: Orbit's own spacing */
 
 /* ---------- Movies and TV Shows (v0.25.0): Home's spotlight on top, the header and posters scroll under it ---------- */
 @media (min-width: 1000px) and (orientation: landscape) {
@@ -506,25 +594,25 @@ body[data-layout="orbit"] .library-view.has-spot .spot-overview { -webkit-line-c
 }
 /* Phones and upright tablets: a short banner (title, meta, Play). */
 @media not all and (min-width: 1000px) and (orientation: landscape) {
-  body[data-layout="orbit"] .library-view.has-spot .spotlight { min-height: 0; padding: 64px 16px 8px; }
+  body[data-layout="orbit"] .library-view.has-spot .spotlight { min-height: 0; padding: 64px 16px 8px; } /* off-scale: Orbit's own spacing */
   body[data-layout="orbit"] .library-view.has-spot .spotlight :is(.spot-overview, .spot-genres, .spot-eyebrow) { display: none; }
   body[data-layout="orbit"] .library-view.has-spot .spot-actions .btn:not(:first-child) { display: none; }
-  body[data-layout="orbit"] .library-view.has-spot .spot-title { font-size: 1.6rem; -webkit-line-clamp: 1; margin-bottom: 6px; }
-  body[data-layout="orbit"] .library-view.has-spot .spot-logo { max-height: 56px; margin-bottom: 6px; }
-  body[data-layout="orbit"] .library-view.has-spot .spot-actions { margin-top: 8px; }
+  body[data-layout="orbit"] .library-view.has-spot .spot-title { font-size: 1.6rem; -webkit-line-clamp: 1; margin-bottom: 6px; } /* off-scale: Orbit's phone banner title, one line; Orbit's own spacing */
+  body[data-layout="orbit"] .library-view.has-spot .spot-logo { max-height: 56px; margin-bottom: 6px; } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"] .library-view.has-spot .spot-actions { margin-top: 8px; } /* off-scale: Orbit's own spacing */
 }
 /* The shelf's header: the name and count, then one glass bar of pills. */
 body[data-layout="orbit"] .library-view.has-spot .library-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: calc(16 * var(--px)) calc(32 * var(--px)); }
 body[data-layout="orbit"] .library-bar-wrap { min-width: 0; max-width: 100%; }
-body[data-layout="orbit"] .library-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: calc(12 * var(--px)); padding: calc(8 * var(--px)); border-radius: 999px; min-width: 0; }
+body[data-layout="orbit"] .library-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: calc(12 * var(--px)); padding: calc(8 * var(--px)); border-radius: var(--r-full); min-width: 0; }
 body[data-layout="orbit"] .library-bar .pill { flex: none; white-space: nowrap; }
 body[data-layout="orbit"] .library-bar .lib-search-box { width: calc(360 * var(--px)); min-width: 160px; }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] .library-view.has-spot .library-head { display: block; }
-  body[data-layout="orbit"] .library-view.has-spot .library-head h1 { font-size: 1.4rem; }
-  body[data-layout="orbit"] .library-bar-wrap { display: block; margin-top: 8px; }
+  body[data-layout="orbit"] .library-view.has-spot .library-head h1 { font-size: 1.4rem; } /* off-scale: Orbit's phone library heading beside the banner */
+  body[data-layout="orbit"] .library-bar-wrap { display: block; margin-top: 8px; } /* off-scale: Orbit's own spacing */
   /* One swipeable row of chips; the search box takes the whole row. */
-  body[data-layout="orbit"] .library-bar { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; border-radius: 22px; gap: 8px; padding: 4px; }
+  body[data-layout="orbit"] .library-bar { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; border-radius: 22px; gap: 8px; padding: 4px; } /* off-scale: Orbit's own spacing and radius */
   body[data-layout="orbit"] .library-bar::-webkit-scrollbar { display: none; }
   body[data-layout="orbit"] .library-bar .lib-search-box { flex: 1 0 100%; width: auto; min-width: 0; }
   body[data-layout="orbit"] .library-view.has-spot .library-results .grid-poster { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -532,15 +620,15 @@ body[data-layout="orbit"] .library-bar .lib-search-box { width: calc(360 * var(-
 /* The A–Z rail: at the right edge of the posters' area; on phones a thin strip at the screen's edge. */
 body[data-layout="orbit"] .library-view.has-spot { position: relative; }
 body[data-layout="orbit"] .az-rail { position: absolute; right: calc(24 * var(--px)); top: calc(var(--spot-h, 0px) + 16 * var(--px)); bottom: calc(24 * var(--px)); z-index: 2; display: flex; align-items: center; pointer-events: none; }
-body[data-layout="orbit"] .az-rail ul { list-style: none; margin: 0; padding: calc(8 * var(--px)) 0; display: flex; flex-direction: column; gap: 0; max-height: 100%; overflow-y: auto; scrollbar-width: none; pointer-events: auto; border-radius: 999px; }
+body[data-layout="orbit"] .az-rail ul { list-style: none; margin: 0; padding: calc(8 * var(--px)) 0; display: flex; flex-direction: column; gap: 0; max-height: 100%; overflow-y: auto; scrollbar-width: none; pointer-events: auto; border-radius: var(--r-full); }
 body[data-layout="orbit"] .az-rail ul::-webkit-scrollbar { display: none; }
-body[data-layout="orbit"] .az-letter { display: grid; place-items: center; width: calc(44 * var(--px)); min-width: 28px; height: calc(32 * var(--px)); min-height: 22px; padding: 0; border: 0; border-radius: 999px; background: none; font: inherit; font-size: var(--t-caption, 0.8rem); font-weight: 700; cursor: pointer; }
+body[data-layout="orbit"] .az-letter { display: grid; place-items: center; width: calc(44 * var(--px)); min-width: 28px; height: calc(32 * var(--px)); min-height: 22px; padding: 0; border: 0; border-radius: var(--r-full); background: none; font: inherit; font-size: var(--t-caption, 0.8rem); font-weight: 700; cursor: pointer; }
 /* The posters leave room for the rail beside them. */
 body[data-layout="orbit"] .library-view.has-spot .library-results { padding-right: calc(56 * var(--px)); }
 @media not all and (min-width: 1000px) and (orientation: landscape) {
   body[data-layout="orbit"] .az-rail { position: fixed; right: 0; top: 44vh; bottom: calc(96px + env(safe-area-inset-bottom)); } /* below the banner and the bar, beside the posters */
-  body[data-layout="orbit"] .az-letter { width: 24px; min-width: 0; height: 22px; font-size: 0.68rem; }
-  body[data-layout="orbit"] .library-view.has-spot .library-results { padding-right: 26px; }
+  body[data-layout="orbit"] .az-letter { width: 24px; min-width: 0; height: 22px; font-size: 0.68rem; } /* off-scale: Orbit's phone A-Z rail letters, sized to the 22px row */
+  body[data-layout="orbit"] .library-view.has-spot .library-results { padding-right: 26px; } /* off-scale: Orbit's own spacing */
 }
 /* Review fixes: a hidden spotlight is gone (app.css gives .spotlight display: flex); a show's episode line only on this page. */
 body[data-layout="orbit"] .library-view .spotlight[hidden] { display: none; }

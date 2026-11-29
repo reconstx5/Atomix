@@ -10,7 +10,13 @@
 // Rulings (each documented here so the counts mean the same thing in every task):
 //  S00-01  font-size: allowed values are var(--fs-*), var(--t-*) (a fallback inside the var() is fine), inherit/initial/
 //          unset, smaller/larger, and any % or em value (relative to the parent). Everything else (rem, px, clamp(),
-//          max(), calc(N * var(--px)) ...) is a hit unless it is on FONT_SIZE_ALLOW below. The `font:` shorthand is not read.
+//          max(), calc(N * var(--px)) ...) is a hit unless it is on FONT_SIZE_ALLOW below or its line carries
+//          `/* off-scale: <why> */` (see OFF_SCALE_RULES). The `font:` shorthand is not read.
+//  off-scale  a declaration whose first line carries `/* off-scale: <why> */` (a non-empty reason) is not counted for
+//          the rules in OFF_SCALE_RULES: a size knowingly off the token scale (player overlay, hero titles, Orbit's own
+//          calc(N * var(--px)) scale, icon glyphs; for S00-02 em spacing that follows its text, viewport-relative centring,
+//          fluid clamp() gaps, optical offsets; for S00-03 a percentage corner that keeps a shape at every size, and
+//          Orbit's own corners in orbit.css). An empty reason still counts. The marker covers its whole line.
 //  S00-02  padding*, margin*, gap/row-gap/column-gap and inset (the shorthand and inset-*) values; top/right/bottom/left are
 //          not read. Each space-separated part of a value must be: 0, 0px, 1px-3px, auto, inherit/initial/unset, a
 //          percentage, any var(--...) token (--space-*, --gutter, --row-gap, --px, --header-h ...: the lint does not
@@ -42,6 +48,12 @@ export const RULES = ['S00-01', 'S00-02', 'S00-03', 'S00-04', 'S00-05', 'S04-02'
 export const FONT_SIZE_ALLOW = [
   { file: 'public/css/app.css', value: 'calc(var(--size) * 0.44)', reason: 'glyph size is a fixed fraction of the avatar/icon box it sits in (geometry, not type)' },
 ];
+
+// Rules an off-scale marker on the declaration's line excuses (P1-3 added S00-02, P1-4 S00-03).
+export const OFF_SCALE_RULES = ['S00-01', 'S00-02', 'S00-03'];
+const OFF_SCALE = /\/\*\s*off-scale:\s*(?!\*\/)\S.*?\*\//; // the reason may hold a '*' (calc(N * --px)) but not be empty
+/** Does this raw line carry an off-scale marker with a reason? */
+export const offScale = (line) => OFF_SCALE.test(line);
 
 const CSS_FILES = ['public/css/app.css', 'public/css/orbit.css'];
 
@@ -107,7 +119,12 @@ const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i;
 function lintCss(file, raw) {
   const hits = [];
   const text = blank(raw);
-  const add = (rule, index, value) => hits.push({ rule, file, line: lineOf(text, index), value: value.replace(/\s+/g, ' ').trim() });
+  const rawLines = raw.split('\n');
+  const add = (rule, index, value) => {
+    const line = lineOf(text, index);
+    if (OFF_SCALE_RULES.includes(rule) && offScale(rawLines[line - 1])) return;
+    hits.push({ rule, file, line, value: value.replace(/\s+/g, ' ').trim() });
+  };
 
   for (const m of text.matchAll(PROP)) {
     const prop = m[1], value = m[2].replace(/\s+/g, ' ').trim();
@@ -117,7 +134,6 @@ function lintCss(file, raw) {
   }
 
   // S00-04: one hit per line, judged on the comment-free text but the marker is read from the raw line.
-  const rawLines = raw.split('\n');
   text.split('\n').forEach((ln, i) => {
     const colon = ln.indexOf(':');
     if (colon < 0 && ln.includes('{')) return; // a selector line; without a colon otherwise: the continuation of a multi-line value

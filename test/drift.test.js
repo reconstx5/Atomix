@@ -35,6 +35,22 @@ test('CSS hits: S00-01..05 on small samples', () => {
   assert.deepEqual(css('.a:not(:hover) { color: red; }'), []);
 });
 
+test('an off-scale marker with a reason excuses the size, spacing and radius on its line (S00-01, S00-02, S00-03), not the other rules', () => {
+  assert.deepEqual(css('.a { font-size: 3rem; } /* off-scale: hero title over art */'), []);
+  assert.deepEqual(css('.a {\n  font-size: 3rem; /* off-scale: hero title */\n  font-size: 2rem;\n}'), ['S00-01:3:2rem']);
+  assert.deepEqual(css('.a { font-size: 3rem; } /* off-scale: */'), ['S00-01:1:3rem']); // an empty reason still counts
+  assert.deepEqual(css('.a { font-size: 3rem; } /* off-scale:   */'), ['S00-01:1:3rem']);
+  assert.deepEqual(css('.a { font-size: calc(9 * var(--px)); } /* off-scale: Orbit\'s calc(N * --px) and --t-* scale */'), []);
+  assert.deepEqual(css('.a { font-size: 3rem; padding: 5px; } /* off-scale: hero */'), []);
+  assert.deepEqual(css('.a { margin: -4.5px 0 0; border-radius: 6px; color: #fff; } /* off-scale: centres the tick */'), ['S00-04:1:#fff']); // a colour needs /* raw: */
+  assert.deepEqual(css('.a { border-radius: 28%; } /* off-scale: geometry: a fraction of its size */'), []);
+  assert.deepEqual(css('.a {\n  border-radius: 26px; /* off-scale: Orbit\'s own radius */\n  border-radius: 10px;\n}'), ['S00-03:3:10px']); // the next line is not covered
+  assert.deepEqual(css('.a { border-radius: 26px; } /* off-scale: */'), ['S00-03:1:26px']); // an empty reason still counts
+  assert.deepEqual(css('.a { border-radius: 26px; } /* raw: not the radius marker */'), ['S00-03:1:26px']);
+  assert.deepEqual(css('.a {\n  gap: 0.5em; /* off-scale: em: follows its text */\n  padding: 10px;\n}'), ['S00-02:3:padding: 10px']);
+  assert.deepEqual(css('.a { gap: 10vh; } /* off-scale: */'), ['S00-02:1:gap: 10vh']); // an empty reason still counts
+});
+
 test('JS hits: S04-02, S04-05, S04-06 on small samples', () => {
   assert.deepEqual(js("toast(err.message, { type: 'error' });"), ['S04-02:1']);
   assert.deepEqual(js("const t = \"Couldn't save\";\ntoast(err.message);"), []);

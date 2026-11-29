@@ -21,7 +21,12 @@ const MUSIC = process.env.MUSIC === '1';
 const PAGES = (process.env.PAGES || ['#/', '#/item/1', '#/item/9', '#/item/10', '#/lists', '#/lists/1', '#/lists/2', ...FIXTURE_PAGES].join(',')).split(',');
 const T = new Date('2026-11-17T20:00:00').getTime(); // a fixed clock: "Ends at" reads the same in both runs
 const THEMES = (process.env.THEMES || 'orbit,arctic,arctic-side,midnight,daylight,harbour,obsidian').split(',');
-const SIZES = { desk: [1917, 992], phone: [390, 844] };
+// SIZES=desk,phone,laptop picks sizes (default desk,phone, as before). desk (1917x992) is wide landscape, so Atomix is in
+// TV mode there; laptop (1366x900) is the desktop range below the TV block (861-1599 px).
+const SIZE_PIXELS = { desk: [1917, 992], phone: [390, 844], laptop: [1366, 900] };
+const SIZES = process.env.SIZES
+  ? Object.fromEntries(process.env.SIZES.split(',').map((n) => [n, SIZE_PIXELS[n] || (() => { throw new Error(`SIZES: unknown size "${n}" (use desk, phone or laptop)`); })()]))
+  : { desk: SIZE_PIXELS.desk, phone: SIZE_PIXELS.phone };
 let musicEntries = null; // MUSIC=1: { name, path, play, after }, once the ids are known
 // Whitespace inside style="..." is evened out (a style set as a string and one set from script differ only in spacing).
 const evenStyles = (html) => html.replace(/ style="([^"]*)"/g, (m, v) => ` style="${v.replace(/\s*([:;])\s*/g, '$1').replace(/;$/, '').trim()}"`);

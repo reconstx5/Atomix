@@ -102,10 +102,50 @@
   --scrim-edge: radial-gradient(farthest-side at 0% 100%, var(--scrim-stops));
   /* The page scrim's colour: black, except Daylight's (its canvas, so its dark words stay). Card scrims are black. */
   --scrim-colour: #000;
+
+  /* Type scale (polish T1). Sizes are rem, so --text-scale (html font-size, below) scales them. Phone and TV values
+     are set in the @media blocks that follow. Orbit has its own --t-* scale and ignores these. */
+  --fs-caption: 0.8rem; --fs-meta: 0.85rem; --fs-card: 0.9rem; --fs-body: 0.95rem;
+  --fs-lead: 1.1rem; --fs-title: 1.25rem; --fs-page: clamp(1.7rem, 1.2rem + 2vw, 2.6rem);
+  --fw-body: 400; --fw-label: 500; --fw-strong: 650;
+
+  /* Layout, spacing and motion (moved here from app.css :root, values unchanged). */
+  --poster-w: 164px;
+  --card-w: var(--poster-w);
+  --header-h: 64px;
+  --side-w: 232px;
+  --gutter: clamp(16px, 4vw, 56px);
+  --subtitle-scale: 1;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* v0.15.0: the scales the stylesheet is written against (new and edited rules use these; old values stand). */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
+  --dur-fast: 0.15s; --dur: 0.22s; --dur-slow: 0.35s;
+  /* v0.28 "Capture": the motion every theme shares. --ease-settle is replaced by a spring (motion-rules.js) where the
+     browser has linear(); this curve, with a hint of overshoot, stands in elsewhere. Scale only: fades never overshoot. */
+  --ease-out: cubic-bezier(0.05, 0.7, 0.1, 1); --ease-in: cubic-bezier(0.3, 0, 1, 1); --ease-move: cubic-bezier(0.2, 0, 0, 1);
+  --ease-settle: cubic-bezier(0.2, 0.9, 0.3, 1.04);
+  --dur-focus: 220ms;
+  /* Card motion v2 (v0.28): selecting a film, episode or show card (the rules are at the end). --card-lift, not
+     --lift: Orbit's --lift is its drop shadow. Retuned below per html[data-motion]. */
+  --focus-scale-poster: 1.06; --focus-scale-wide: 1.03; --hover-scale-poster: 1.04; --hover-scale-wide: 1.02;
+  --card-lift: -4px;
+  /* A4: the room a row keeps for its selected card, fixed so the resting layout is the same in every motion setting:
+     the largest growth and rise any theme gives a row card (card motion v2's poster 1.06 and 4 px; Harbour's whole-card
+     1.06) and the ring's reach (offset + width + the 1 px halo). */
+  --focus-grow: 1.06; --focus-rise: 4px; --focus-reach: calc(var(--focus-offset) + var(--focus-width) + 1px);
+  --dim-others: 0.78; --info-rise: 6px; --ripple-step: 20ms; --ripple-rise: 8px; --fade-in-art: 180ms;
+  --z-player: 60; --z-mini: 38; --z-pill: 39; --z-header: 40; --z-phone-nav: 41; --z-skip: 100; --z-toast: 200; --z-splash: 300;
+  --pill: 999px;
+  --rating: #f5c518;
+}
+
+/* Phone type (polish T1): the breakpoint Settings already uses. Only the two larger sizes step down. */
+@media (max-width: 860px) {
+  :root { --fs-lead: 1.05rem; --fs-title: 1.15rem; }
 }
 
 /* TV type floor (visual refresh A3): wide landscape screens (a TV at 1080p, a big monitor) read from 3 m away.
-   Caption (badges, chips, the clock, hints) 20 px, metadata and card titles 24 px, body 24 px, metadata weight 500.
+   Caption (badges, chips, the clock, hints) 20 px, metadata and card titles 24 px, body 24 px, lead 28 px, title 32 px, metadata weight 500.
    Laptops and phones keep their sizes. Orbit has its own --t-* scale (themes/orbit/theme.css) and ignores these. */
 @media (min-width: 1600px) and (orientation: landscape) {
   :root {
@@ -113,6 +153,8 @@
     --fs-meta: calc(24px * var(--text-scale, 1));
     --fs-card: calc(24px * var(--text-scale, 1));
     --fs-body: calc(24px * var(--text-scale, 1));
+    --fs-lead: calc(28px * var(--text-scale, 1));
+    --fs-title: calc(32px * var(--text-scale, 1));
     --fw-meta: 500;
     --focus-width: 4px;
   }

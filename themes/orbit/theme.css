@@ -68,8 +68,10 @@
   --radius-md: var(--radius);
   --radius-xl: calc(44 * var(--px, 1px));
   --pill: 999px;
-  --space-1: calc(8 * var(--px, 1px)); --space-2: calc(12 * var(--px, 1px)); --space-3: calc(16 * var(--px, 1px)); --space-4: calc(24 * var(--px, 1px));
-  --space-5: calc(32 * var(--px, 1px)); --space-6: calc(48 * var(--px, 1px)); --space-7: calc(64 * var(--px, 1px)); --space-8: calc(96 * var(--px, 1px));
+  /* Orbit's own spacing scale (× --px). It is named --o-space-* so that the base --space-1..7 (tokens.css) reach Orbit too
+     (polish P1-3, Dallas at stop 6: "Orbit takes the scale"). */
+  --o-space-1: calc(8 * var(--px, 1px)); --o-space-2: calc(12 * var(--px, 1px)); --o-space-3: calc(16 * var(--px, 1px)); --o-space-4: calc(24 * var(--px, 1px));
+  --o-space-5: calc(32 * var(--px, 1px)); --o-space-6: calc(48 * var(--px, 1px)); --o-space-7: calc(64 * var(--px, 1px)); --o-space-8: calc(96 * var(--px, 1px));
   --rating: #ffd166;
   /* A4: the ring is a real outline now (app.css), white (--focus-ring) at a 4 px gap; --ring is what Orbit's focus rules
      paint under it: the dark halo filling the gap and 1 px past the ring. */

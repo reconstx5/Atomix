@@ -338,3 +338,45 @@ test('no new raw colours in public/css (baseline test/fixtures/raw-colours.json)
     assert.ok(n <= was[f], `${f}: ${n} raw colours, the baseline is ${was[f]}; use a token from tokens.css`);
   }
 });
+
+// Polish P1-1: the type, spacing and motion tokens live in tokens.css and resolve in every theme at desktop, phone and TV
+// size. Orbit keeps its own --t-* scale but still gets these (they are just unused there).
+const PHONE_MEDIA = '(max-width: 860px)';
+const FS = ['--fs-caption', '--fs-meta', '--fs-card', '--fs-body', '--fs-lead', '--fs-title', '--fs-page'];
+const SHARED = ['--space-1', '--space-2', '--space-3', '--space-4', '--space-5', '--space-6', '--space-7', '--dur-fast', '--dur', '--dur-slow',
+  '--ease', '--ease-out', '--ease-in', '--ease-move', '--ease-settle', '--gutter', '--header-h', '--fw-body', '--fw-label', '--fw-strong'];
+// The resolver substitutes var(--text-scale, 1) with its fallback, so the TV values read calc(Npx * 1).
+const SIZES = {
+  desktop: { media: undefined, want: { '--fs-caption': '0.8rem', '--fs-meta': '0.85rem', '--fs-card': '0.9rem', '--fs-body': '0.95rem', '--fs-lead': '1.1rem', '--fs-title': '1.25rem' } },
+  phone: { media: PHONE_MEDIA, want: { '--fs-caption': '0.8rem', '--fs-meta': '0.85rem', '--fs-card': '0.9rem', '--fs-body': '0.95rem', '--fs-lead': '1.05rem', '--fs-title': '1.15rem' } },
+  tv: { media: TV_MEDIA, want: { '--fs-caption': 'calc(20px * 1)', '--fs-meta': 'calc(24px * 1)', '--fs-card': 'calc(24px * 1)',
+    '--fs-body': 'calc(24px * 1)', '--fs-lead': 'calc(28px * 1)', '--fs-title': 'calc(32px * 1)' } },
+};
+for (const t of THEMES) for (const supports of MODES) for (const [size, { media, want }] of Object.entries(SIZES)) {
+  test(`${t} (${supports}, ${size}): the type, spacing and motion tokens resolve`, () => {
+    const m = tokensOf(t, supports, { media });
+    for (const n of [...FS, ...SHARED]) assert.ok(m.get(n), `${n} resolves`);
+    for (const [n, v] of Object.entries(want)) assert.equal(m.get(n), v, `${n} at ${size}`);
+    assert.equal(m.get('--fs-page'), 'clamp(1.7rem, 1.2rem + 2vw, 2.6rem)', '--fs-page is the same everywhere');
+    assert.equal([m.get('--fw-body'), m.get('--fw-label'), m.get('--fw-strong')].join(), '400,500,650');
+  });
+}
+
+// Polish P1-3 (Dallas, stop 6: "Orbit takes the scale"): --space-1..7 are the base scale in every theme, Orbit included.
+// Orbit's own scale is --o-space-1..8 (× --px), read only by the three Live TV lines that used Orbit's values before.
+const SPACE = { '--space-1': '4px', '--space-2': '8px', '--space-3': '12px', '--space-4': '16px', '--space-5': '24px', '--space-6': '32px', '--space-7': '48px' };
+for (const t of THEMES) for (const supports of MODES) {
+  test(`${t} (${supports}): --space-1..7 are the base scale`, () => {
+    const m = tokensOf(t, supports, {});
+    for (const [n, v] of Object.entries(SPACE)) assert.equal(m.get(n), v, n);
+    if (t === 'orbit') for (let i = 1; i <= 8; i++) assert.ok(m.get(`--o-space-${i}`), `--o-space-${i} resolves in Orbit`);
+  });
+}
+
+test('the shared tokens are defined in tokens.css, not app.css :root', () => {
+  const app = read('public/css/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const root = /:root\s*\{([^}]*)\}/.exec(app)[1];
+  for (const n of [...SHARED, ...FS]) assert.ok(!root.includes(`${n}:`), `${n} is not set in app.css :root`);
+  const tokens = read('public/css/tokens.css');
+  for (const n of [...SHARED, ...FS]) assert.ok(new RegExp(`${n}:`).test(tokens), `${n} is set in tokens.css`);
+});
