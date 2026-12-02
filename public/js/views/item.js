@@ -12,7 +12,7 @@ import { toast, openDialog, spinner, endsAt, timeLeft, field, button, TOASTS } f
 import { addToPlaylistItems } from '../lists.js';
 import { openRating, canRate } from '../rating.js';
 import { parseClock } from '../markers.js';
-import { setTitle, navigate, refreshView, canAdmin, isKidsProfile, isOrbit } from '../app.js';
+import { setTitle, navigate, thisDraw, refreshView, canAdmin, isKidsProfile, isOrbit } from '../app.js';
 import { setBackdrop } from '../backdrop.js';
 import { openEditDetails } from './edit-details.js';
 import { downloadSheetItem } from '../offline/ui.js';
@@ -30,7 +30,9 @@ async function older(load, params, query, data) {
 }
 
 export async function load(params, query) {
+  const wanted = thisDraw();
   const data = await api.get(`/api/items/${params.id}`);
+  if (!wanted()) return {}; // left while it loaded: the router drops this draw
   const item = data.item;
   const go = (to) => (navigate(to, { replace: true }), { redirect: true });
   if (item.kind === 'season') return go(`#/item/${item.showId}?season=${item.id}`);

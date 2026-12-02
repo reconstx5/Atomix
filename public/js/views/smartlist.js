@@ -4,7 +4,7 @@
 // sentence in the form and puts the remote in the rule it names.
 import { h, clear } from '../dom.js';
 import { api } from '../api.js';
-import { navigate, setTitle } from '../app.js';
+import { navigate, setTitle, thisDraw } from '../app.js';
 import { button, field, rovingRadios } from '../components.js';
 import { wordLabel } from '../word-rules.js';
 import { failedToast } from '../toast-text.js';
@@ -26,7 +26,9 @@ const UNITS = { length: 'minutes', stars: 'stars (1–5)' };
 
 export async function render(el, params) {
   const editing = Boolean(params.id);
+  const wanted = thisDraw();
   const [vocab, list] = await Promise.all([api.get('/api/smart/fields'), editing ? api.get(`/api/lists/${params.id}`) : null]);
+  if (!wanted()) return; // left while it loaded
   if (list && (list.kind !== 'smart' || !list.own)) return navigate(`#/lists/${list.id}`, { replace: true });
   const title = editing ? `Edit ${list.name}` : 'New smart playlist';
   setTitle(title);

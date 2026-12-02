@@ -144,6 +144,7 @@ function ripple(view) {
 
 // ---- One page change at a time ----
 let current = null;
+let newest = null; // the last change begun (current is let go early, by end()): an older one still on its way draws nothing
 
 class PageChange {
   constructor(main) {
@@ -226,6 +227,7 @@ class PageChange {
     clearTimeout(this.timer);
     // The DOM change itself, then focus and scrolling for Back, all at once (inside the change when there is one).
     const run = (animated) => {
+      if (newest !== this) return; // a newer page change began meanwhile (a late view transition callback): the page is its own
       swap();
       this.view = this.main.querySelector('.view'); // this change's page (a later one may replace it before the end)
       this.restored = this.restore();
@@ -250,7 +252,7 @@ class PageChange {
     if (this.kind === 'open' && backdropShowing()) {
       const late = new Promise((resolve) => setTimeout(() => resolve(false), left));
       return Promise.race([backdropReady(), late]).then((ok) => {
-        if (current !== this) return; // a newer page change took over while waiting: it draws its own page
+        if (newest !== this) return; // a newer page change took over while waiting: it draws its own page
         this.backdropReady = ok;
         return this.start(run);
       });
@@ -271,6 +273,7 @@ class PageChange {
     this.transition = document.startViewTransition(() => {
       backdropLayer.style.viewTransitionName = ''; // the old page's: the new one names its own (finish)
       run(true);
+      if (newest !== this) return;
       // Back to a card that has gone or is off screen: nothing to go into, so a plain fade, not the page shrinking away.
       if (this.kind === 'back' && this.back && !this.returnCard) {
         root().classList.replace('vt-back', 'vt-section');
@@ -382,7 +385,7 @@ function cardFor(main, href) {
 /** A page change is starting (call before the old page's cleanup). */
 export function beginPageChange(main) {
   current?.end();
-  current = new PageChange(main);
+  current = newest = new PageChange(main);
   return current;
 }
 

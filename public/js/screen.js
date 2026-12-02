@@ -11,10 +11,13 @@
  * Mount `mod` into `container`. Resolves (once drawn) to the cleanup for leaving the page, or null. Rejects on failure.
  * `early`: the route's data, already on its way (a route naming a data module starts it with the screen's modules);
  * then the module's load() isn't called again.
+ * `wanted()`: whether the page is still the one on the way. A Screen left while it loaded isn't mounted (its effects
+ * would run over the next page).
  */
-export async function mountView(container, mod, params, query, early) {
+export async function mountView(container, mod, params, query, early, wanted = () => true) {
   if (mod.Screen) {
     const [{ html, render }, data] = await Promise.all([import('./ui.js'), early ?? (mod.load ? mod.load(params, query) : undefined)]);
+    if (!wanted()) return null;
     try {
       render(html`<${mod.Screen} params=${params} query=${query} data=${data} view=${container} />`, container);
     } catch (err) {

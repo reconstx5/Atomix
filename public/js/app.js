@@ -753,7 +753,7 @@ async function render(e) {
     const mod = await route.view();
     if (token !== renderToken) return;
     const container = h('div', { class: 'view' });
-    const leave = await mountView(container, mod, params, query, early); // v0.26: an old render(el) view or a Preact Screen
+    const leave = await mountView(container, mod, params, query, early, () => token === renderToken); // v0.26: an old render(el) view or a Preact Screen
     if (token !== renderToken) {
       if (leave) leave();
       return;
@@ -807,6 +807,17 @@ async function render(e) {
       ),
     );
   }
+}
+
+/**
+ * For a view's load() or render(), called before its first await: a test, for after it, of whether this draw is still the
+ * one on the way. One the person has left must not rewrite the address, name the window or set the backdrop. (The path
+ * too: the address changes a moment before its hashchange starts the next draw.)
+ */
+export function thisDraw() {
+  const token = renderToken;
+  const { path } = parseHash();
+  return () => token === renderToken && parseHash().path === path;
 }
 
 /** Re-render the current view (e.g. after marking something watched). */
