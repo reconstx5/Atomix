@@ -22,3 +22,9 @@ test('text scale, contrast and OLED', () => {
   assert.equal(cleanPrefs({ contrast: 'max' }, {}).contrast, undefined);
   assert.equal(cleanPrefs({ oled: true }, {}).oled, true);
 });
+
+test('pinnedLibraries: a value that is not a list keeps the saved pins (null still clears)', () => {
+  assert.deepEqual(cleanPrefs({ pinnedLibraries: 'nope' }, { pinnedLibraries: [3, 1] }).pinnedLibraries, [3, 1]);
+  assert.deepEqual(cleanPrefs({ pinnedLibraries: { 0: 2 } }, { pinnedLibraries: [2] }).pinnedLibraries, [2]);
+  assert.equal(cleanPrefs({ pinnedLibraries: '' }, { pinnedLibraries: [1] }).pinnedLibraries, undefined);
+});

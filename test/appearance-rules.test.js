@@ -80,3 +80,23 @@ test('oled: off by default, on when the profile asks', () => {
   assert.equal(oledMode({ oled: true }, { colorScheme: 'dark' }), true);
   assert.equal(oledMode(), false);
 });
+
+// v0.32 minors
+test('glassLock: why the page is Solid whatever the choice, More contrast first', async () => {
+  const { glassLock } = await import('../public/js/appearance-rules.js');
+  assert.equal(glassLock(desk), null);
+  assert.equal(glassLock({ ...desk, tv: true }), null, 'a TV default is not a lock: a choice still wins');
+  assert.equal(glassLock({ ...desk, backdropFilter: false }), 'noBlur');
+  assert.equal(glassLock({ ...desk, reducedTransparency: true, backdropFilter: false }), 'transparency');
+  assert.equal(glassLock({ ...desk, reducedTransparency: true, contrastMore: true }), 'contrast');
+});
+
+test('currentInMore: a library page whose library sits under More libraries', async () => {
+  const { currentInMore } = await import('../public/js/appearance-rules.js');
+  const rest = [{ id: 4 }, { id: 7 }];
+  assert.equal(currentInMore('lib-7', rest), true);
+  assert.equal(currentInMore('lib-1', rest), false);
+  assert.equal(currentInMore('home', rest), false);
+  assert.equal(currentInMore(null, rest), false);
+  assert.equal(currentInMore('lib-7', []), false);
+});

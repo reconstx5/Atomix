@@ -10,7 +10,7 @@ import { Button, Icon } from '../ui/basics.js';
 import { Field, Toggle, PillChoice, Select, SettingGroup, SettingRow, Avatar, useRovingGrid, useId, useSeeded } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
-import { orderLibraries, movePinned, oledMode, contrastMode } from '../appearance-rules.js';
+import { orderLibraries, movePinned, oledMode, contrastMode, glassLock } from '../appearance-rules.js';
 import { ACCENT_SWATCHES, clampAccent, onAccent } from '../tint.js';
 import { menuFocusAfter, parseHex } from '../settings-rules.js';
 import { save } from './settings-save.js';
@@ -18,7 +18,7 @@ import { HomeCard } from './settings-home.js';
 import { StatsCard } from './settings-stats.js';
 import { MusicAppsCard, ScrobblingCard, QuickConnectCard } from './settings-music.js';
 import { InstallCard } from './settings-install.js';
-import { state, updatePrefs, signOut, isKidsProfile } from '../app.js';
+import { state, updatePrefs, signOut, isKidsProfile, glassEnv } from '../app.js';
 
 /** The Profile tab has nothing to fetch before it shows. */
 export async function loadTab() {
@@ -70,19 +70,26 @@ export function Tab({ section }) {
 }
 
 // ---------------- Appearance ----------------
+const GLASS_LOCK_NOTES = {
+  contrast: 'Solid while More contrast is on.',
+  transparency: "Solid while your device's Reduce transparency is on.",
+  noBlur: "Solid on this device: it can't blur.",
+};
 function Appearance({ prefs, themes, current }) {
   const theme = themes.find((t) => t.id === current) || { colorScheme: 'dark' };
   // Glass shows what the page does (a TV with no blur shows Solid, whatever the pref says).
   const glass = document.documentElement.dataset.glass || 'tinted';
   const contrast = contrastMode(prefs, { prefersMore: matchMedia('(prefers-contrast: more)').matches }) === 'more';
+  // Why the page is Solid whatever the choice (More contrast, the system's Reduce transparency, no blur): the row says so.
+  const lock = glassLock({ ...glassEnv(), contrastMore: contrast });
   // Drawn again only when a theme or the accent changes, not with every other choice saved here.
   const grid = useMemo(() => html`<${ThemeGrid} themes=${themes} current=${current} />`, [themes, current]);
   const accent = useMemo(() => html`<${AccentPicker} prefs=${prefs} themes=${themes} themeId=${current} />`, [prefs.accent, themes, current]);
   return [
     html`<${SettingGroup} key="theme" title="Theme">${grid}${accent}<//>`,
     html`<${SettingGroup} key="effects" title="Effects">
-      <${SettingRow} label="Glass" hint="How see-through menus and panels are. Solid is easiest to read and fastest on TVs." note=${contrast ? 'Solid while More contrast is on.' : null} locked=${contrast}>
-        <${PillChoice} options=${[['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']]} value=${contrast ? 'solid' : glass} onPick=${(v) => savePrefs({ glass: v, reduceEffects: null }, 'glass', 'the glass setting')} />
+      <${SettingRow} label="Glass" hint="How see-through menus and panels are. Solid is easiest to read and fastest on TVs." note=${lock ? GLASS_LOCK_NOTES[lock] : null} locked=${Boolean(lock)}>
+        <${PillChoice} options=${[['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']]} value=${lock ? 'solid' : glass} onPick=${(v) => savePrefs({ glass: v, reduceEffects: null }, 'glass', 'the glass setting')} />
       <//>
       ${theme.colorScheme === 'light'
         ? null

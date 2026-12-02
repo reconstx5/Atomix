@@ -70,3 +70,20 @@ export function movePinned(pinned, id, dir) {
   [list[i], list[j]] = [list[j], list[i]];
   return list;
 }
+
+/**
+ * v0.32: why the page is Solid whatever the Glass choice, for the Settings note: 'contrast' (More contrast),
+ * 'transparency' (the system's Reduce transparency), 'noBlur' (the browser can't blur), or null (the choice counts;
+ * a TV's Solid is only a default). env as glassMode's.
+ */
+export function glassLock(env = {}) {
+  if (env.contrastMore) return 'contrast';
+  if (env.reducedTransparency) return 'transparency';
+  if (env.backdropFilter === false) return 'noBlur';
+  return null;
+}
+
+/** v0.32: whether the menu entry `nav` ('lib-<id>') is a library listed under "More libraries" (`rest`). */
+export function currentInMore(nav, rest) {
+  return typeof nav === 'string' && Array.isArray(rest) && rest.some((l) => nav === `lib-${l.id}`);
+}

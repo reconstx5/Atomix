@@ -19,7 +19,7 @@ import { sync, keepSnapshot, readSnapshot, forgetSnapshot } from './offline/sync
 import { watchState, notifyState } from './state-events.js';
 import { mountView } from './screen.js';
 import { applyMotion } from './motion.js';
-import { glassMode, contrastMode, textScale, orderLibraries, movePinned, effectsReduced, oledMode } from './appearance-rules.js';
+import { glassMode, contrastMode, textScale, orderLibraries, movePinned, effectsReduced, oledMode, currentInMore } from './appearance-rules.js';
 import { historyStep } from './motion-rules.js';
 import { focusNowStep, focusMoved } from './focus-now-rules.js';
 import { backStep } from './nav-rules.js';
@@ -274,6 +274,8 @@ const TV_QUERY = '(min-width: 1600px) and (orientation: landscape)';
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const appearanceQueries = { tv: mq(TV_QUERY), reducedTransparency: mq('(prefers-reduced-transparency: reduce)'), contrastMore: mq('(prefers-contrast: more)') };
 const blurSupported = () => typeof CSS !== 'undefined' && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'));
+/** What this device does to Glass (glassMode's env without More contrast); Settings says why a choice is locked. */
+export const glassEnv = () => ({ tv: appearanceQueries.tv.matches, backdropFilter: blurSupported(), reducedTransparency: appearanceQueries.reducedTransparency.matches });
 let appearanceWatched = false;
 let currentTheme = null; // the theme applyTheme last applied, for re-applying the appearance when the device changes
 function applyAppearance(prefs, theme = currentTheme) {
@@ -284,7 +286,7 @@ function applyAppearance(prefs, theme = currentTheme) {
   if (oledMode(prefs, theme || { colorScheme: html.style.colorScheme || 'dark' })) html.dataset.oled = '';
   else delete html.dataset.oled;
   html.style.setProperty('--text-scale', String(textScale(prefs)));
-  const glass = glassMode(prefs, { tv: appearanceQueries.tv.matches, backdropFilter: blurSupported(), reducedTransparency: appearanceQueries.reducedTransparency.matches, contrastMore: contrast === 'more' });
+  const glass = glassMode(prefs, { ...glassEnv(), contrastMore: contrast === 'more' });
   html.dataset.glass = glass;
   html.classList.toggle('reduce-effects', effectsReduced(prefs)); // the profile's own choice: card motion stops its sheen and clips
   if (!appearanceWatched) {
@@ -445,6 +447,9 @@ function highlightNav() {
   }
   // Orbit's phone dock: a page that is only in More (Lists, a fourth library) marks More instead, for the eye and
   // for screen readers (the entry itself is hidden in the dock). The framed rail hides More, so it never shows there.
+  // Older themes: a library that sits under "More libraries" marks that button (v0.32).
+  const moreLibs = navEl.querySelector('.nav-link[data-nav="more-libs"]');
+  if (moreLibs && currentInMore(currentNav, menuLibraries().rest)) moreLibs.setAttribute('aria-current', 'page');
   const more = navEl.querySelector('.orbit-more-btn');
   if (more && currentNav && !navEl.querySelector(`.orbit-dock [data-nav="${currentNav}"]`)) more.setAttribute('aria-current', 'page');
 }

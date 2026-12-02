@@ -5,7 +5,7 @@
 import { html, useState, useRef, useLayoutEffect } from '../ui.js';
 import { Icon } from './basics.js';
 import { hueFor, episodeLabel } from '../dom.js';
-import { cardItems, cardState, itemHref, wideCaption, orbitLayout, eagerTake, ART_TYPE, tintStyle, decoded } from '../components.js';
+import { cardItems, cardState, itemHref, wideCaption, orbitLayout, eagerTake, ART_TYPE, tintStyle, decoded, newBadgeText } from '../components.js';
 import { cardInfoLine, cardLabel } from '../card-motion-rules.js';
 import { posterFraction } from '../library-rules.js';
 import { sizedAttrs } from '../sized.js';
@@ -49,6 +49,8 @@ export function Art({ src, title, kind = 'poster', eager = false, alt = '' }) {
 
 function Badge({ item }) {
   if (item.progress?.watched) return html`<span class="badge badge-watched" title="Watched"><${Icon} name="check" size=${14} label="Watched" /></span>`;
+  const fresh = newBadgeText(item); // v0.32
+  if (fresh) return html`<span class="badge badge-new" title=${item.unwatched > 0 ? `${item.unwatched} unwatched` : null}>${fresh}</span>`;
   if (item.kind === 'show' && item.unwatched > 0) return html`<span class="badge" title=${`${item.unwatched} unwatched`}>${String(item.unwatched)}</span>`;
   if (item.kind === 'podcast' && item.newCount > 0) return html`<span class="badge badge-new" title=${`${item.newCount} new`}>${String(item.newCount)}</span>`;
   if (item.needsTool) return html`<span class="badge badge-tool" title=${item.needsTool}>7-Zip</span>`;
