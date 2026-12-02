@@ -342,8 +342,14 @@ export function Tab({ data, section }) {
       return n ? { ...leaveQuestion(n), stay, onSaved: (fn) => store.on(() => store.changed().length || fn()) } : null;
     };
     unsavedNow = me;
+    // Reloading, closing the tab or typing another address: the browser asks while there are changes.
+    const unload = (e) => {
+      if (store.changed().length) e.preventDefault();
+    };
+    addEventListener('beforeunload', unload);
     return () => {
       if (unsavedNow === me) unsavedNow = null;
+      removeEventListener('beforeunload', unload);
     };
   }, []);
   /**
@@ -395,15 +401,21 @@ export function Tab({ data, section }) {
       await save(async () => {
         await api.put('/api/admin/settings', serverPayload(values));
         store.saved(values);
-        cast.look();
-        state.status = await api.get('/api/status');
-        applyTheme();
-        document.querySelector('.brand-name').textContent = state.status.serverName; // a one-off write, as today
       }, 'Server settings saved', "Couldn't save server settings");
     } catch {
-      // save() has said what went wrong
+      setSaving(false);
+      return; // save() has said what went wrong
     }
     setSaving(false);
+    // Then, as today: the cast devices and the server's status again. The save has gone through whatever these answer.
+    cast.look();
+    try {
+      state.status = await api.get('/api/status');
+      applyTheme();
+      document.querySelector('.brand-name').textContent = state.status.serverName; // a one-off write, as today
+    } catch {
+      // the next page load reads it again
+    }
   }
   function undo() {
     store.reset();

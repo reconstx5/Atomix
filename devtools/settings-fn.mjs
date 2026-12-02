@@ -575,6 +575,7 @@ for (const theme of desktop('address')) {
       const sec = await placeNow(page);
       ok(`… ${x.name}: alone on the screen, with Back "‹ ${label}"`, sec.h2.join() === x.name && !sec.rail && sec.back === `‹ ${label}` && !sec.h1.length && sec.hash === `#/settings/${tab}/${x.id}`, JSON.stringify(sec));
       ok('… focus on Back, not lost', await isFocused(page.locator('main a', { hasText: `‹ ${label}` })), await focusText(page));
+      ok(`… Back is read as "${label}" (the ‹ is hidden from screen readers)`, await page.evaluate(() => document.querySelector('main a.set-back > span[aria-hidden="true"]')?.textContent === '‹'));
       await page.locator('main a', { hasText: `‹ ${label}` }).click();
       await until(page, () => document.querySelector('main a[data-section]'));
       ok('… Back: the list, the item just left focused', (await placeNow(page)).rail === SECTIONS[tab].length && await isFocused(page.locator(`main a[data-section="${x.id}"]`)), await focusText(page));
@@ -2333,6 +2334,18 @@ for (const theme of desktop('savebar')) {
     await save.click();
     ok('a failed save: the toast, the values and the bar stay, Save can be pressed again', (await toastSince(page, n2, "Couldn't save server settings. The database is busy.")) && (await shows()) && (await page.getByLabel('Language', { exact: true }).inputValue()) === 'de-DE' && (await until(page, () => !document.querySelector('.save-bar [aria-busy]'))));
     await offPut();
+    // Reloading, closing the tab or typing an address: the browser asks while there are changes (and only then).
+    const unloadAsks = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; });
+    ok('with changes, reloading or closing the tab asks first (beforeunload)', await unloadAsks());
+    // A save that went through is said as saved, even when reading the server's status afterwards fails.
+    const offStatus = await override(page, '/api/status', (route) => json(route, { error: 'The database is busy.' }, 500));
+    const n3 = await toastCount(page);
+    await save.click();
+    ok('a save that went through, then a failed status read: "Server settings saved", the bar goes', (await toastSince(page, n3, 'Server settings saved')) && (await until(page, () => !document.querySelector('.save-bar'))));
+    await offStatus();
+    await settle(page);
+    ok('… nothing changed now: reloading asks nothing', !(await unloadAsks()));
+    await page.getByLabel('Language', { exact: true }).fill('es-ES'); // a change again, for the bar below
     // With the remote: Down from the last row to the bar, Up back; the rows below the screen come before it.
     await page.evaluate(PAGE_KEYS);
     await section(page, 'server', 'playback');

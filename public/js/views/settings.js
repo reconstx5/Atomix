@@ -268,7 +268,7 @@ function Content({ id, answer, cls, rail }) {
     const s = sections.find((x) => x.id === current);
     // One section wrapper, kept through every switch (the tab inside stays mounted); hidden behind a phone's list.
     return html`<div class=${cls}>
-      ${screen ? html`<a class="set-back" href=${`#/settings/${tab.id}`} data-nav-back=${tab.id === 'profile' ? '#/settings' : ''}>${`‹ ${placeName(tab)}`}</a>` : html`<${SectionRail} tab=${tab} sections=${sections} current=${current} />`}
+      ${screen ? html`<a class="set-back" href=${`#/settings/${tab.id}`} data-nav-back=${tab.id === 'profile' ? '#/settings' : ''}><span aria-hidden="true">‹</span> ${placeName(tab)}</a>` : html`<${SectionRail} tab=${tab} sections=${sections} current=${current} />`}
       <section class="set-sec" hidden=${!s} aria-labelledby="set-sec-title" data-nav-left=${screen ? null : CURRENT} data-nav-up="" data-nav-down="" data-nav-start=${s && !screen ? CURRENT : null}>
         <h2 id="set-sec-title">${s?.name}</h2>
         ${s?.lede ? html`<p class="set-lede">${s.lede}</p>` : null}

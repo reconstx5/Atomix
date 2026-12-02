@@ -868,7 +868,7 @@ the top first, then opens the menu. These rules are plain functions in `orbit-ru
 (`test/orbit-rules.test.js`). On wide screens `main` is a fixed, full-screen scroll box whose left padding keeps
 the menu's rail clear (168 × `--px` on TVs, 112 px on laptops); the artwork fills the screen beneath it. Phones
 and portrait screens use the document scroll and a dock. Home's spotlight gives up height on short windows (a
-desktop browser) so the first row is always whole; on narrow screens Settings' sections are a swipeable chip row.
+desktop browser) so the first row is always whole; on narrow screens Settings' tabs are a swipeable chip row, and a tab with sections (Profile, Server) shows them as a list that opens one section at a time.
 
 Home rows come from `/api/home` in this order: continue watching, the Watchlist and playlists (when they have
 something in them), each library's rows, the two "Because you watched" rows, then plugin rows. `lists.js` (client)
