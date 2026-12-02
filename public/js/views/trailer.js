@@ -1,12 +1,14 @@
 // A YouTube trailer, embedded. A dark page, the frame as big as the screen allows, Back under it with focus.
 import { h } from '../dom.js';
 import { api } from '../api.js';
-import { setTitle, goBack } from '../app.js';
+import { setTitle, thisDraw, goBack } from '../app.js';
 import { button, emptyState } from '../components.js';
 
 export async function render(el, params) {
   el.classList.add('trailer-view');
+  const wanted = thisDraw();
   const data = await api.get(`/api/items/${params.id}`).catch(() => null);
+  if (!wanted()) return; // left while it loaded
   const t = data?.trailer;
   const back = button('Back', { icon: 'back', autofocus: true, onClick: () => goBack(`#/item/${params.id}`) });
   // Full-screen pages (like the player) focus themselves: the remote can't reach into the frame, so Back takes it.

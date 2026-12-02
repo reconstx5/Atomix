@@ -3,7 +3,7 @@
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { button, emptyState } from '../components.js';
-import { setTitle, goBack, state, refreshView } from '../app.js';
+import { setTitle, thisDraw, goBack, state, refreshView } from '../app.js';
 import { couldntProps, canRetry } from '../toast-text.js';
 
 /** A download on this device, read with no connection (v0.22): the reader's data from what was kept with it. */
@@ -22,6 +22,7 @@ async function offlineBook(id) {
 }
 
 export async function render(el, params, query = {}) {
+  const wanted = thisDraw();
   const back = () => goBack(state.offline || query.offline === '1' ? '#/downloads' : `#/item/${params.id}`);
   if (query.offline === '1' || state.offline) {
     let o;
@@ -31,6 +32,7 @@ export async function render(el, params, query = {}) {
       el.append(emptyState(couldntProps('this download', err)), h('div', { class: 'actions' }, button('Back', { icon: 'back', autofocus: true, onClick: back })));
       return;
     }
+    if (!wanted()) return; // left while it loaded
     setTitle(o.data.item.title);
     if (o.data.item.kind === 'book') return (await import('../reader/epub.js')).openEpubReader(el, { base: o.base, data: o.data, leave: back, report: o.report });
     return (await import('../reader/comic.js')).openComicReader(el, { data: o.data, leave: back, pageUrl: o.pageUrl, report: o.report });
@@ -43,6 +45,7 @@ export async function render(el, params, query = {}) {
     el.append(emptyState(couldntProps('this title', err)), h('div', { class: 'actions' }, button('Back', { icon: 'back', autofocus: true, onClick: back }), canRetry(err) ? button('Try again', { variant: 'primary', onClick: () => refreshView() }) : null));
     return;
   }
+  if (!wanted()) return; // left while it loaded
   setTitle(data.item.title);
   if (data.item.kind === 'book') {
     const { openEpubReader } = await import('../reader/epub.js');

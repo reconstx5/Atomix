@@ -2,7 +2,7 @@
 // sends commands and reads the session every second. Back leaves it and casting goes on.
 import { h, icon, clear, formatClock } from '../dom.js';
 import { api } from '../api.js';
-import { setTitle, goBack } from '../app.js';
+import { setTitle, thisDraw, goBack } from '../app.js';
 import { button, emptyState, art, openSheet, sliderText, percentSlider } from '../components.js';
 import { seekPreview } from '../seekpreview.js';
 import { Scrubber, COMMIT_AFTER_MS } from '../scrub.js';
@@ -19,7 +19,9 @@ export async function render(el) {
     setFastPoll(false);
     document.documentElement.classList.remove('remote-open');
   };
+  const wanted = thisDraw();
   if (!castState()) await refreshCast();
+  if (!wanted()) return done; // left while it asked
   const first = castState();
   if (!first) {
     const e = castEnded();

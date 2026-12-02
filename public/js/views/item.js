@@ -23,7 +23,9 @@ import { failedToast } from '../toast-text.js';
 
 /** An older page (book, podcast, audiobook) drawn into a detached element; the screen puts its nodes on the page. */
 async function older(load, params, query, data) {
+  const wanted = thisDraw();
   const mod = await load();
+  if (!wanted()) return {}; // left while its module came
   const box = document.createElement('div');
   await mod.render(box, params, query, data);
   return { older: [...box.childNodes] };

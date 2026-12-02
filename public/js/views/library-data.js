@@ -2,7 +2,7 @@
 // Kept apart from the screen (library.js, library-shelf.js, library-parts.js) so the router can start it while
 // the screen's modules, Preact among them, are still arriving.
 import { api, qs } from '../api.js';
-import { setTitle, isOrbit, state } from '../app.js';
+import { setTitle, thisDraw, isOrbit, state } from '../app.js';
 
 export const SONG_LIMIT = 500;
 
@@ -77,6 +77,7 @@ export async function collectionsFor(id) {
   return { cols, collectionCard };
 }
 export async function load(params, query) {
+  const wanted = thisDraw();
   const id = params.id;
   // The first answer is for the filters as the address gives them; the library's type then settles the view.
   const raw = startOpts(query, null);
@@ -90,7 +91,7 @@ export async function load(params, query) {
   const lib = first.library;
   const isMusic = lib.type === 'music';
   const start = startOpts(query, isMusic);
-  setTitle(lib.name);
+  if (wanted()) setTitle(lib.name);
   const orbitShelf = shelf(lib.type);
   const recent = orbitShelf ? await (early || recentFor()) : [];
   // Whether there is anything to shuffle: the library's songs, whatever the view or a search shows now.

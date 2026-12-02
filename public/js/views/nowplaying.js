@@ -11,7 +11,7 @@ import { currentLine, seekStep, volumeStep, faceFor, sleepLabel, HOLD_MS, VOLUME
 import { music, openSpeed, openSleep } from '../music.js';
 import { formatClock } from '../dom.js';
 import { api } from '../api.js';
-import { setTitle, goBack, updatePrefs, navigate, refreshView } from '../app.js';
+import { setTitle, thisDraw, goBack, updatePrefs, navigate, refreshView } from '../app.js';
 import { sliderText, percentSlider, openSheet } from '../components.js';
 import { chapterAt, leftText } from '../spoken-time.js';
 import { setBackdrop } from '../backdrop.js';
@@ -19,12 +19,13 @@ import { setBackdrop } from '../backdrop.js';
 /** Which face, and for ?song= the song and its lyrics (the page arrives with them). */
 export async function load(params, query = {}) {
   setTitle('Now playing');
+  const wanted = thisDraw();
   const face = faceFor({ song: query.song, current: music.current });
   if (face !== 'lyrics') return { face };
   const id = Number(query.song);
   const t = (await api.get(`/api/items/${id}`).catch(() => null))?.item;
   if (!t || t.kind !== 'track') return { face: 'missing' };
-  setTitle(t.title);
+  if (wanted()) setTitle(t.title);
   const lyrics = await api.get(`/api/items/${id}/lyrics`).catch(() => null);
   return { face: 'lyrics', track: t, lyrics };
 }

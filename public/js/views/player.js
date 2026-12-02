@@ -7,7 +7,7 @@ import { Scrubber, COMMIT_AFTER_MS } from '../scrub.js';
 import { seekPreview } from '../seekpreview.js';
 import { tileFor } from '../previews.js';
 import { introLeft, skipSegment, upNextAt, focusIsFree, creditsStep, reportedPosition } from '../markers.js';
-import { state, goBack, navigate, setTitle, isOrbit, canAdmin } from '../app.js';
+import { state, goBack, navigate, setTitle, thisDraw, isOrbit, canAdmin } from '../app.js';
 import { NEED_SECURE, NO_WIDEVINE, NO_WIDEVINE_IPHONE, NO_COMMON_SYSTEM, NO_PROTECTION_IOS } from '../dash/eme.js'; // a small module of sentences and helpers (the engine itself loads on demand)
 import { markPlaying } from '../gate.js';
 import { phoneLive } from './phone-live.js';
@@ -178,6 +178,7 @@ export async function render(el, params, query) {
   let audioIndex = null;
   let quality = prefs.quality || null; // null → the server's default quality
   let scrubbing = false;
+  const wanted = thisDraw(); // until this has started: left meanwhile, it doesn't name the window (its cleanup comes when it has)
   let destroyed = false;
   let hideTimer = null;
   let rafId = 0;
@@ -2157,7 +2158,9 @@ export async function render(el, params, query) {
       if (!destroyed) leave(); // Watch on TV's picker stays open over the Live TV page
     } else if (!destroyed) {
       try {
-        applyLive(await startChannel(Number(params.live)));
+        const res = await startChannel(Number(params.live));
+        if (wanted()) applyLive(res);
+        else api.post(`${sessionPath(res)}/stop`, {}).catch(() => {});
       } catch (err) {
         refused(err);
       }
@@ -2165,13 +2168,13 @@ export async function render(el, params, query) {
   } else if (catchupMode) {
     state.playingItemHash = '#/live/guide';
     await startSession(Number(query.t) || 0);
-    if (session) drawTvTitle();
+    if (session && wanted()) drawTvTitle();
   } else if (isSource) {
     state.playingItemHash = `#/addons/${params.plugin}/${params.source}`; // where "Who's watching?" returns to
     try {
       const res = await api.post(`/api/sources/${params.plugin}/${params.source}/resolve`, { id: query.id });
       titleEl.append(h('h1', {}, res.title || query.title || 'Playing'));
-      setTitle(res.title || 'Playing');
+      if (wanted()) setTitle(res.title || 'Playing');
       session = { mode: 'direct', delivery: 'file', subtitles: res.subtitles || [], audioTracks: [], quality: 'original', reasons: ['Streaming from the add-on source'] };
       duration = res.duration || 0;
       modeBadge.textContent = 'Add-on';
@@ -2194,15 +2197,15 @@ export async function render(el, params, query) {
     if (item.kind === 'episode') {
       titleEl.append(h('h1', {}, session.show?.title || ''), h('p', {}, `${episodeLabel(item)} · ${item.title}`));
       state.playingItemHash = `#/item/${session.show?.id || item.id}`;
-      setTitle(`${session.show?.title || ''} ${episodeLabel(item)}`);
+      if (wanted()) setTitle(`${session.show?.title || ''} ${episodeLabel(item)}`);
     } else if (item.kind === 'extra') {
       append(titleEl, [h('h1', {}, item.title), h('p', {}, [item.caption, session.parent?.title].filter(Boolean).join(' · '))]);
       state.playingItemHash = `#/item/${item.parentId}`;
-      setTitle(`${item.title} · ${session.parent?.title || ''}`);
+      if (wanted()) setTitle(`${item.title} · ${session.parent?.title || ''}`);
     } else {
       append(titleEl, [h('h1', {}, item.title), item.year ? h('p', {}, String(item.year)) : null]);
       state.playingItemHash = `#/item/${item.id}`;
-      setTitle(item.title);
+      if (wanted()) setTitle(item.title);
     }
     // Preferred audio language
     const wantAudio = lang2(prefs.audioLanguage);

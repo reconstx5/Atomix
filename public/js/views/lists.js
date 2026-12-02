@@ -8,7 +8,7 @@ import { Button, EmptyState, MoreButton } from '../ui/basics.js';
 import { Art, ListCard, PosterCard, LandscapeCard, SquareCard, Grid } from '../ui/cards.js';
 import { openCastPicker } from '../cast.js';
 import { api } from '../api.js';
-import { navigate, setTitle, refreshView, isKidsProfile, state as app, canAdmin } from '../app.js';
+import { navigate, setTitle, thisDraw, refreshView, isKidsProfile, state as app, canAdmin } from '../app.js';
 import { openDialog, confirmDialog, toast, art, field, browseTarget } from '../components.js';
 import { music } from '../music.js';
 import { setBackdrop } from '../backdrop.js';
@@ -16,14 +16,15 @@ import { wordLabel, wordShort, wordTitle } from '../word-rules.js';
 import { failedToast } from '../toast-text.js';
 
 export async function load(params) {
+  const wanted = thisDraw();
   if (params.id && /^#\/collections\//.test(location.hash)) {
     const c = await api.get(`/api/collections/${params.id}`);
-    setTitle(c.name);
+    if (wanted()) setTitle(c.name);
     return { page: 'collection', c };
   }
   if (params.id) {
     const list = await api.get(`/api/lists/${params.id}`);
-    setTitle(list.name);
+    if (wanted()) setTitle(list.name);
     return { page: 'list', list };
   }
   setTitle('Lists');

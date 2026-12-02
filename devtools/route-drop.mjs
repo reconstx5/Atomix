@@ -1,7 +1,7 @@
 // Page draws the person has already left: the address moved on while the page was loading. Such a draw is dropped, so
 // it must not mount, rewrite the address, name the window or put its page back.
 // Run with Playwright's chromium and a dev server (its own data, never :8787):
-//   BASE=http://localhost:8800 node devtools/route-drop.mjs [mount address swap]
+//   BASE=http://localhost:8800 node devtools/route-drop.mjs [mount address swap late]
 // THEMES=midnight narrows. Every order is made certain: answers and the view transition's callback are held until the
 // next page is up, so nothing here depends on timing. The titles come from item-fixtures.mjs; nothing made up reaches
 // the server.
@@ -10,7 +10,7 @@ import { BASE, guardBase } from './settings-fixtures.mjs';
 import { routeItems } from './item-fixtures.mjs';
 
 guardBase();
-const LEGS = process.argv.slice(2).length ? process.argv.slice(2) : ['mount', 'address', 'swap'];
+const LEGS = process.argv.slice(2).length ? process.argv.slice(2) : ['mount', 'address', 'swap', 'late'];
 const THEMES = (process.env.THEMES || 'midnight,orbit').split(',');
 const FILM = 900001;
 const SHOW = 900010;
@@ -60,7 +60,7 @@ async function start(theme) {
   const move = (hash) => page.evaluate((h) => { location.hash = h; }, hash);
   const state = () => page.evaluate(() => {
     const views = document.querySelectorAll('main .view');
-    return { hash: location.hash, h1: views[0]?.querySelector('h1')?.textContent ?? null, title: document.title, views: views.length, empty: !views[0]?.childNodes.length };
+    return { hash: location.hash, h1: views[0]?.querySelector('h1')?.textContent ?? null, title: document.title, art: [...document.querySelectorAll('.backdrop img')].map((i) => i.getAttribute('src') || '').join(' '), views: views.length, empty: !views[0]?.childNodes.length };
   });
   return { ...s, hold, move, state };
 }
@@ -107,7 +107,7 @@ for (const theme of THEMES) {
       const mounts = await page.evaluate(() => window.__mounts);
       const after = await state();
       ok(`${what} left while it loads is not mounted`, !mounts.length, J(mounts));
-      ok('… the page and its address stay', after.hash === before.hash && after.h1 === before.h1 && after.views === 1, `${J(before)} -> ${J(after)}`);
+      ok('… the page, its address and the window title stay', after.hash === before.hash && after.h1 === before.h1 && after.title === before.title && after.views === 1, `${J(before)} -> ${J(after)}`);
       await page.unroute(url);
       await routeItems(page);
     }
@@ -186,6 +186,88 @@ for (const theme of THEMES) {
     await move(`#/item/${FILM}`);
     await arrive(s, `#/item/${FILM}`);
     ok('… and the next page draws', !(await state()).empty, J(await state()));
+  });
+
+  // ---------------- late: a page left while it loads does not name the window or set the backdrop over the next one ----------------
+  // Each is left for Lists with its answer (or its module, on the first visit) held, then opened again and waited for:
+  // there it does name the window, so the first half is not passing for nothing. ONLY=player narrows to those cases.
+  await leg('late', theme, async (s, ok) => {
+    const { page, hold, move, state } = s;
+    const libs = await (await s.context.request.get(`${BASE}/api/libraries`)).json();
+    const lib = (libs.libraries || libs)[0];
+    const api = (path) => new RegExp(`/api/${path}(\\?|$)`);
+    const file = (name) => new RegExp(`/js/views/${name}\\.js`);
+    const vod = (item) => ({ sessionId: 'late', mode: 'direct', delivery: 'file', url: '/late.mp4', start: 0, duration: 60, reasons: [], audioTracks: [], subtitles: [], quality: 'original', item, show: { id: SHOW, title: 'Late Show' }, parent: { id: FILM, title: 'Late Film' } });
+    const channel = { id: 77, name: 'Late Channel', number: 7, groups: [], drm: null };
+    const now = Date.now();
+    const programme = { id: 88, channelId: 77, title: 'Late Programme', start: now - 600_000, end: now + 600_000 };
+    const live = { sessionId: 'late', mode: 'remux', delivery: 'file', url: '/late.ts', reasons: [], quality: 'original', channel, programme, next: null };
+    const cast = { id: 'late', state: 'paused', position: 5, duration: 60, deviceName: 'Late TV', title: 'Late Cast', itemId: 5, itemKind: 'movie', backdrop: '/fake-art/backdrop-900077.svg', image: null, subtitles: [], audio: [], volume: 0.5 };
+    // What these pages ask besides the held answer.
+    const rest = async () => {
+      await routeItems(page);
+      await page.route(/\/api\/items\/9000\d\d\/lyrics/, (route) => route.fulfill({ status: 204, body: '' }));
+      await page.route(/\/api\/playback\/late\//, (route) => route.fulfill({ json: { ok: true } }));
+      await page.route(/\/api\/live\/(sessions|play)\/late/, (route) => route.fulfill({ json: { ok: true } }));
+      await page.route(/\/api\/live\/channels(\?|$)/, (route) => route.fulfill({ json: [channel] }));
+      await page.route(/\/api\/live\/guide(\?|$)/, (route) => route.fulfill({ json: { programmes: { 77: [programme] } } }));
+      await page.route(/\/late\.(mp4|ts)/, (route) => route.fulfill({ status: 404, body: '' }));
+    };
+    await rest();
+    // [what, address, the request held, its answer (null: the server's or the fixture's), the window's name, its backdrop]
+    const CASES = [
+      ['a library, its module on the way (first visit)', `#/library/${lib.id}`, file('library-data'), null, lib.name],
+      ['a library', `#/library/${lib.id}`, new RegExp(`/api/libraries/${lib.id}/`), null, lib.name],
+      ['Live TV, its module on the way (first visit)', '#/live', file('live-data'), null, 'Live TV'],
+      ['a title', `#/item/${FILM}`, api(`items/${FILM}`), null, 'The Lighthouse Keeper', 'backdrop-900001'],
+      ['a book, its module on the way (first visit)', '#/item/900040', file('book'), null, 'Charts and Currents', 'fake-art'],
+      ['a podcast, its module on the way (first visit)', '#/item/900041', file('podcast'), null, 'Shipping Forecast Hour', 'fake-art'],
+      ['an audiobook, its module on the way (first visit)', '#/item/900042', file('audiobook'), null, 'The Sea Road', 'fake-art'],
+      ['a playlist', '#/lists/900093', api('lists/900093'), { id: 900093, kind: 'list', own: true, name: 'Late Playlist', media: 'video', items: [], count: 0 }, 'Late Playlist'],
+      ['a collection', '#/collections/900094', api('collections/900094'), { id: 900094, name: 'Late Collection', items: [], libraryIds: [] }, 'Late Collection'],
+      ['a song’s lyrics', '#/now-playing?song=900091', api('items/900091'), { item: { id: 900091, kind: 'track', title: 'Late Song', artist: 'A', album: 'B' } }, 'Late Song'],
+      ['an add-on source', '#/addons/late/source', api('sources/late/source/browse'), { title: 'Late Source', source: { name: 'Late Source', searchable: false }, items: [], next: null }, 'Late Source'],
+      ['a trailer', `#/trailer/${FILM}`, api(`items/${FILM}`), null, /^(Trailer|The Lighthouse Keeper — Trailer) · /],
+      ['a book in the reader', '#/read/900040', api('items/900040'), null, 'Charts and Currents'],
+      ['a film in the player', `#/play/${FILM}`, api(`items/${FILM}/playback`), vod({ id: FILM, kind: 'movie', title: 'Late Film' }), 'Late Film'],
+      ['an episode in the player', '#/play/900095', api('items/900095/playback'), vod({ id: 900095, kind: 'episode', title: 'Late Episode', season: 1, episode: 2, parentId: 900011, showId: SHOW }), /^Late Show /],
+      ['an extra in the player', '#/play/900096', api('items/900096/playback'), vod({ id: 900096, kind: 'extra', title: 'Late Extra', parentId: FILM }), /^Late Extra · Late Film/],
+      ['an add-on’s video in the player', '#/play-source/late/source?id=1', api('sources/late/source/resolve'), { url: '/late.mp4', title: 'Late Video', duration: 60, subtitles: [] }, 'Late Video'],
+      ['a live channel in the player', '#/live/play/77', api('live/channels/77/play'), live, /^Late Channel · Late Programme/],
+      ['a programme in the player', '#/live/catchup/88', api('live/programmes/88/play'), { ...vod(null), channel, programme }, /^Late Programme · Late Channel/],
+      ['the cast remote', '#/cast', api('cast/sessions/current'), cast, 'Remote', 'backdrop-900077'],
+    ];
+    const ONLY = process.env.ONLY && new RegExp(process.env.ONLY);
+    for (const [what, hash, url, json, name, art] of CASES.filter(([c]) => !ONLY || ONLY.test(c))) {
+      try {
+        await move('#/search');
+        await arrive(s, '#/search');
+        const held = await hold(url, json);
+        await move(hash);
+        await Promise.race([held.arrived, page.waitForTimeout(6000).then(() => { throw new Error(`${hash} asked for nothing`); })]);
+        await move('#/lists');
+        await arrive(s, '#/lists');
+        const before = await state();
+        held.release();
+        await page.waitForTimeout(900);
+        const after = await state();
+        ok(`${what}, left while it loads: the window title stays`, after.title === before.title, `${before.title} -> ${after.title}`);
+        ok('… and the backdrop', after.art === before.art, `${before.art} -> ${after.art}`);
+        ok('… and the page and its address', after.hash === '#/lists' && after.h1 === before.h1 && after.views === 1, `${J(before)} -> ${J(after)}`);
+        await move('#/search');
+        await arrive(s, '#/search');
+        await move(hash);
+        await page.waitForFunction(() => document.querySelector('main > .view')?.childNodes.length && !document.querySelector('main .page-loading'), null, { timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(900);
+        const stayed = await state();
+        ok('… opened and waited for, it names the window', name instanceof RegExp ? name.test(stayed.title) : stayed.title.startsWith(`${name} ·`), stayed.title);
+        if (art) ok('… and sets the backdrop', stayed.art.includes(art), stayed.art);
+      } catch (err) {
+        ok(`${what}: ran to its end`, false, String(err).slice(0, 300));
+      }
+      await page.unroute(url);
+      await rest();
+    }
   });
 }
 process.exit(failed() ? 1 : 0);

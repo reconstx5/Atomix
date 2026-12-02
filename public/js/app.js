@@ -191,7 +191,8 @@ const lazyView = (file) => () => {
 // v0.26: a Screen's data module (its load(), without Preact), started as the route opens.
 const lazyData = (file) => (params, query) => {
   preloadModules(`/js/${file}`);
-  return import(`./${file}`).then((m) => m.load(params, query));
+  const wanted = thisDraw();
+  return import(`./${file}`).then((m) => (wanted() ? m.load(params, query) : undefined)); // left while the module came: no load()
 };
 
 /** The data starter of the route for `path` (tests: devtools/v026-ui.mjs), or undefined. */

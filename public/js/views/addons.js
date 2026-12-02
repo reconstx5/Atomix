@@ -2,7 +2,7 @@
 import { api, qs } from '../api.js';
 import { h, icon, clear } from '../dom.js';
 import { art, emptyState, spinner, button } from '../components.js';
-import { setTitle, navigate, goBack, canAdmin } from '../app.js';
+import { setTitle, navigate, goBack, canAdmin, thisDraw } from '../app.js';
 
 function sourceTile(src) {
   return h(
@@ -52,7 +52,9 @@ export async function render(el, params, query) {
 
   const path = query.path || '';
   const q = query.q || '';
+  const wanted = thisDraw();
   const data = await api.get(`/api/sources/${params.plugin}/${params.source}/browse${qs({ path, q })}`);
+  if (!wanted()) return; // left while it loaded
   setTitle(data.title);
   const gridEl = h('div', { class: 'grid grid-poster', role: 'list' });
   const addItems = (items) => {
