@@ -36,6 +36,9 @@ const UNRATED_KINDS = "('artist','album','track')";
 /** An all-seeing viewer for internal jobs (scanner, admin tools). */
 export const EVERYONE = Object.freeze({ userId: 0, profileId: 0, kids: false, maxAge: null, allowUnrated: true, libraryIds: null });
 
+/** v0.32: how long an episode or season counts as new on its show's card. */
+export const NEW_WINDOW = 14 * 86400000;
+
 export class Library {
   constructor(db) {
     this.db = db;
@@ -183,10 +186,28 @@ export class Library {
       );
     }
     params.push(Number(limit), Number(offset));
-    const sql = `SELECT i.* ${this.countColumns()} FROM items i ${join}
+    const sql = `SELECT i.* ${this.countColumns()} ${this.newColumn(pid)} FROM items i ${join}
       WHERE ${where.join(' AND ')}
       ORDER BY ${SORTS[sort] || SORTS.title} LIMIT ? OFFSET ?`;
     return this.db.all(sql, ...params);
+  }
+
+  /**
+   * v0.32: new_kind for show cards: 'season' or 'episode' when a show added more than NEW_WINDOW ago has an episode this
+   * profile hasn't watched that arrived within it ('season' when that episode's season arrived within it too), else NULL.
+   * The profile id and cut-off are whole numbers written into the SQL (no placeholder, so callers' parameter lists stay).
+   */
+  newColumn(profileId, at = Date.now()) {
+    const pid = Number.isInteger(Number(profileId)) ? Number(profileId) : 0;
+    const cut = Math.floor(Number(at) - NEW_WINDOW);
+    return `,
+      CASE WHEN i.kind = 'show' AND i.added_at < ${cut} THEN (
+        SELECT CASE WHEN s.added_at >= ${cut} THEN 'season' ELSE 'episode' END
+        FROM items e LEFT JOIN items s ON s.id = e.parent_id AND s.kind = 'season'
+        LEFT JOIN progress pn ON pn.item_id = e.id AND pn.profile_id = ${pid}
+        WHERE e.kind = 'episode' AND e.show_id = i.id AND e.added_at >= ${cut} AND COALESCE(pn.watched, 0) = 0
+        ORDER BY COALESCE(s.added_at >= ${cut}, 0) DESC LIMIT 1
+      ) END AS new_kind`;
   }
 
   countColumns() {

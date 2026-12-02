@@ -77,15 +77,23 @@ function progressBar(item) {
 export function cardState(item) {
   const p = item.progress;
   if (p?.watched) return ', watched';
-  if (item.kind === 'show' && item.unwatched > 0) return `, ${item.unwatched} unwatched`;
+  if (item.kind === 'show' && item.unwatched > 0) return `, ${item.unwatched} unwatched${item.newKind ? `, new ${item.newKind}` : ''}`;
   if (item.kind === 'podcast' && item.newCount > 0) return `, ${item.newCount} new`;
   const dur = p?.duration || item.duration;
   if (p && p.position > 30 && dur) return `, ${Math.max(1, Math.ceil((dur - p.position) / 60))} min left`;
   return '';
 }
 
+/** v0.32: "New season" / "New episode" on a show card, or null (Watched wins). */
+export function newBadgeText(item) {
+  if (item.kind !== 'show' || item.progress?.watched) return null;
+  return item.newKind === 'season' ? 'New season' : item.newKind === 'episode' ? 'New episode' : null;
+}
+const unwatchedTitle = (item) => (item.unwatched > 0 ? `${item.unwatched} unwatched` : null);
+
 function badge(item) {
   if (item.progress?.watched) return h('span', { class: 'badge badge-watched', title: 'Watched' }, icon('check', { size: 14, label: 'Watched' }));
+  if (newBadgeText(item)) return h('span', { class: 'badge badge-new', title: unwatchedTitle(item) }, newBadgeText(item));
   if (item.kind === 'show' && item.unwatched > 0) return h('span', { class: 'badge', title: `${item.unwatched} unwatched` }, String(item.unwatched));
   if (item.kind === 'podcast' && item.newCount > 0) return h('span', { class: 'badge badge-new', title: `${item.newCount} new` }, String(item.newCount));
   if (item.needsTool) return h('span', { class: 'badge badge-tool', title: item.needsTool }, '7-Zip'); // v0.22: a CBR waiting for 7-Zip

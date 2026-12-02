@@ -115,6 +115,7 @@ export function serializeItem(row, extra = {}) {
     out.favourite = Boolean(m.favourite);
   }
   if (row.unwatched_count !== undefined && row.unwatched_count !== null) out.unwatched = row.unwatched_count;
+  if (row.new_kind === 'episode' || row.new_kind === 'season') out.newKind = row.new_kind; // v0.32 card badge
   if (row.child_count !== undefined) out.childCount = row.child_count;
   if (extra.full) {
     out.tagline = row.tagline;

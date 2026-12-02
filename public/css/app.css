@@ -296,6 +296,7 @@ html[data-motion="reduce"] .art.loaded .art-placeholder { transition-property: v
   background: var(--accent); color: var(--accent-text); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); /* raw: a black shadow (no shadow-colour token) */
 }
 .badge-watched { padding: 0; width: 24px; background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--success); backdrop-filter: blur(4px); }
+.badge-new { white-space: nowrap; } /* v0.32: "New episode" / "New season" on show cards stay on one line */
 .progress { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; border-radius: var(--r-xs); background: rgba(255, 255, 255, 0.28); overflow: hidden; } /* raw: white or black over artwork */
 .progress span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 

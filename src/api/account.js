@@ -54,8 +54,8 @@ export function cleanPrefs(input, current) {
     if (type === 'boolean') out[k] = Boolean(v);
     if (type === 'string') out[k] = String(v).slice(0, 64);
     if (type === 'ids') {
+      // Not a list: a malformed save keeps what was saved (null or '' clears, above).
       if (Array.isArray(v)) out[k] = [...new Set(v.filter((n) => typeof n === 'number' && Number.isInteger(n) && n > 0))].slice(0, 50);
-      else delete out[k];
     }
   }
   if (out.accent && !/^#[0-9a-f]{6}$/i.test(out.accent)) delete out.accent;

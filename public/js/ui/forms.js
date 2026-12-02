@@ -4,7 +4,8 @@
 // rebuilt on them looks exactly as before. value, checked and selected are set as properties, never as attributes,
 // and nothing here puts back what the person typed, flipped or picked when the parent redraws with the same props.
 // Inside a SettingRow (below) the same pieces take the row's label and hint.
-import { html, h, createContext, useState, useRef, useMemo, useCallback, useLayoutEffect, useContext } from '../ui.js';
+import { html, h, createContext, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect, useContext } from '../ui.js';
+import { settler } from '../settle.js';
 import { rovingRadios } from '../components.js';
 import { Button, MoreButton } from './basics.js';
 
@@ -167,7 +168,8 @@ export function Toggle({ label, checked, onChange, hint, name, inputRef, rev }) 
  * `onPick(value)` only when the choice changes. A value not in the options shows the first one chosen. A redraw with
  * the same `value` keeps the person's pick; a new `value`, or a new `rev` (the screen's reload counter: the data was
  * read again), shows `value` again. Same elements and focus. In a row: named and described by the row, and locked with it
- * (the pills keep the focus, nothing is chosen).
+ * (the pills keep the focus, nothing is chosen). v0.32: an arrow walk shows each pick at once but calls `onPick` once,
+ * 400 ms after the last arrow (a click at once; leaving the group or the screen passes a waiting pick at once).
  */
 export function PillChoice({ label, options, value, onPick, hint, rev }) {
   const row = useContext(RowContext);
@@ -175,12 +177,28 @@ export function PillChoice({ label, options, value, onPick, hint, rev }) {
   const group = useRef(null);
   const [picked, setPicked] = useFollowed(value, rev);
   const current = options.some(([v]) => v === picked) ? picked : options[0][0];
+  const latest = useRef(onPick);
+  latest.current = onPick;
+  const saved = useRef(current); // the value onPick last heard of (or was drawn with)
+  const settle = useMemo(() => settler(400, (v) => {
+    if (v === saved.current) return; // walked away and back: nothing changed
+    saved.current = v;
+    latest.current?.(v);
+  }), []);
+  useEffect(() => () => settle.flush(), [settle]);
+  useLayoutEffect(() => {
+    saved.current = options.some(([v]) => v === value) ? value : options[0][0]; // new data from the screen
+  }, [value, rev]);
   const pick = (v, focus = false) => {
     if (row?.locked) return;
-    const changed = v !== current;
     setPicked(v);
-    if (focus) group.current?.children[options.findIndex(([o]) => o === v)]?.focus();
-    if (changed) onPick?.(v);
+    if (focus) {
+      group.current?.children[options.findIndex(([o]) => o === v)]?.focus();
+      settle.later(v);
+    } else settle.now(v);
+  };
+  const focusOut = (e) => {
+    if (!group.current?.contains(e.relatedTarget)) settle.flush();
   };
   const keyDown = (e) => {
     if (row?.locked || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
@@ -203,6 +221,7 @@ export function PillChoice({ label, options, value, onPick, hint, rev }) {
       aria-disabled=${row?.locked ? 'true' : null}
       ref=${group}
       onKeyDown=${keyDown}
+      onFocusOut=${focusOut}
     >
       ${options.map(
         ([v, text]) =>
