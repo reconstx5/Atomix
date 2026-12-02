@@ -29,9 +29,9 @@ const ROW = '.row[data-row="recent-1"] .row-scroller';
 const TARGETS = [
   ['card', '#/', `${ROW} > a.card`, 'art', 1],
   ['button', '#/item/1', '.detail-actions .btn, .detail-info .btn, main .btn', 'self', 0],
-  ['chip', '#/settings', '.chip-radio', 'self', 0],
+  ['chip', '#/settings/profile/stats', '.chip-radio', 'self', 0],
   ['menu entry', '#/settings', '.nav-link:not([aria-current="page"])', 'self', 0],
-  ['settings toggle', '#/settings', '.toggle input', 'track', 0],
+  ['settings toggle', '#/settings/profile/appearance', '.toggle input', 'track', 0],
   // Over video: a stand-in player (the real markup's classes, drawn by the real stylesheets) over a white frame,
   // the worst case for a white ring; the halo must survive the buttons' own resting shadows.
   ['skip intro', '#/', '.player .skip-intro', 'self', 0],
@@ -202,7 +202,7 @@ for (const theme of THEMES) {
 // Sweep (desktop): every visible focusable on Home, a library, a title page, Live TV and Settings, focused in turn,
 // keeps its ring and its halo (an outer spread >= offset + width + 1, or the inward ring's inset halo). This catches a
 // resting box-shadow that beats the :where() halo.
-const SWEEP = ['#/', '#/library/1', '#/item/1', '#/live', '#/settings'];
+const SWEEP = ['#/', '#/library/1', '#/item/1', '#/live', '#/settings', '#/settings/profile/playback', '#/settings/profile/menu', '#/settings/profile/stats', '#/settings/profile/apps', '#/settings/profile/account', '#/settings/server/general', '#/settings/server/casting'];
 for (const theme of THEMES) {
   const { browser, page } = await open({ width: 1366, height: 768, theme });
   for (const hash of SWEEP) {

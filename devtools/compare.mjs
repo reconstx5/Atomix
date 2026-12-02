@@ -287,7 +287,7 @@ async function settled(page, inflight) {
     if (inflight.size) quiet = Date.now();
   }
   try {
-    await page.waitForFunction(() => !/Loading stats|Looking for devices…/.test(document.querySelector('main').innerText), null, { timeout: 8000 });
+    await page.waitForFunction(() => !/Loading stats|Looking for devices/.test(document.querySelector('main').innerText), null, { timeout: 8000 });
     await page.waitForFunction(() => ![...document.querySelectorAll('main code')].some((c) => c.textContent.trim() === '…'), null, { timeout: 8000 });
   } catch {
     return 'a card still says it is loading';

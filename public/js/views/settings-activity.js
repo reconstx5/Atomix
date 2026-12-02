@@ -24,6 +24,8 @@ const TYPES = [
   ['users', 'Users and profiles'],
 ];
 
+// The last row's id (Array.prototype.at is too new for Chromium 88 / Safari 14).
+const lastId = (rows) => (rows.length ? rows[rows.length - 1].id : undefined);
 const when = (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 export async function loadTab() {
@@ -37,7 +39,7 @@ export function Tab({ data: { profiles, page } }) {
   const filters = useRef(null);
   // n counts the answers shown: each one draws a new "Load more" (a used one stays disabled until then, as before).
   const [shown, setShown] = useState(() => ({ rows: page.entries, more: page.more, onDay: false, n: 0 }));
-  const last = useRef(page.entries.at(-1)?.id ?? null);
+  const last = useRef(lastId(page.entries) ?? null);
   const ask = useLatest();
   const filtering = useRef(null); // the question of a filter change still on its way (Load more waits for it)
 
@@ -62,7 +64,7 @@ export function Tab({ data: { profiles, page } }) {
     }
     if (filtering.current === current) filtering.current = null;
     if (!current()) return; // an earlier filter's answer, or the tab has gone
-    last.current = next.entries.at(-1)?.id ?? last.current;
+    last.current = lastId(next.entries) ?? last.current;
     const onDay = Boolean(day.value);
     setShown((x) => ({ rows: more ? [...x.rows, ...next.entries] : next.entries, more: next.more, onDay, n: x.n + 1 }));
   }

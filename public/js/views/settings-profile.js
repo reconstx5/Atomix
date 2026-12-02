@@ -1,13 +1,16 @@
-// Settings → Profile: Appearance, Playback, Menu, Home, Listening, Stats, Apps, Scrobbling, Quick Connect (when the
-// server has it on), Install Atomix, then Account (or a Kids profile's "Profile" card). It loads nothing of its own: it
-// draws from the app's state, and the cards that need the server (Home, Stats, Apps, Scrobbling) ask for themselves.
+// Settings → Profile, one section at a time (settings-rules.js SECTIONS.profile): Appearance, Playback, Menu, Home screen,
+// Listening, Stats, Apps and scrobbling, Devices (Quick Connect when the server has it on, Install Atomix), Account (or a
+// Kids profile's "Profile" card). It loads nothing of its own: it draws from the app's state, and the cards that need
+// the server (Home, Stats, Apps, Scrobbling) ask for themselves when their section opens. Everything is in groups of rows
+// (ui/forms.js SettingRow): a setting has one of its own, a list or a form sits in a wide one. The section's heading is
+// drawn by the frame (settings.js); a group in it may have its own.
 // Every choice saves as it is made, through updatePrefs, with the same keys, values and toasts as before.
 import { html, useState, useRef, useMemo, useLayoutEffect, useAppState } from '../ui.js';
 import { Button, Icon } from '../ui/basics.js';
-import { Field, Toggle, PillChoice, Select, Panel, Avatar, useRovingRadios, useId, useSeeded } from '../ui/forms.js';
+import { Field, Toggle, PillChoice, Select, SettingGroup, SettingRow, Avatar, useRovingGrid, useId, useSeeded } from '../ui/forms.js';
 import { api } from '../api.js';
 import { toast } from '../components.js';
-import { orderLibraries, movePinned, oledMode } from '../appearance-rules.js';
+import { orderLibraries, movePinned, oledMode, contrastMode } from '../appearance-rules.js';
 import { ACCENT_SWATCHES, clampAccent, onAccent } from '../tint.js';
 import { menuFocusAfter, parseHex } from '../settings-rules.js';
 import { save } from './settings-save.js';
@@ -28,7 +31,7 @@ const quietly = (p) => p.catch(() => {});
 // the error calls it when "the <thing>" would not read right ("the reduce motion setting").
 const savePrefs = (prefs, thing, noun = `the ${thing}`) => quietly(save(() => updatePrefs(prefs), `${thing[0].toUpperCase()}${thing.slice(1)} saved`, `Couldn't save ${noun}`));
 
-export function Tab() {
+export function Tab({ section }) {
   // While signing out the user and profile go before the sign-in page replaces this one: the tab stays as drawn.
   const last = useRef({});
   const user = useAppState((s) => s.user) || last.current.user;
@@ -42,64 +45,75 @@ export function Tab() {
   const themes = useMemo(() => [...allThemes].sort((a, b) => (b.id === defaultTheme) - (a.id === defaultTheme)), [allThemes, defaultTheme]);
   const prefs = profile.prefs || {};
   const current = prefs.theme || defaultTheme;
-  return [
-    html`<${Appearance} key="appearance" prefs=${prefs} themes=${themes} current=${current} />`,
-    html`<${Playback} key="playback" prefs=${prefs} />`,
-    html`<${MenuCard} key="menu" pinnedPref=${prefs.pinnedLibraries} />`,
-    html`<${HomeCard} key="home" />`,
-    html`<${ListeningCard} key="listening" prefs=${prefs} />`,
-    html`<${StatsCard} key="stats" />`,
-    html`<${MusicAppsCard} key="apps" />`,
-    html`<${ScrobblingCard} key="scrobbling" />`,
-    quickConnect ? html`<${QuickConnectCard} key="qc" />` : null,
-    html`<${InstallCard} key="install" />`,
-    kids ? html`<${KidsCard} key="kids" profile=${profile} />` : html`<${AccountCard} key="account" user=${user} profile=${profile} />`,
-  ];
+  switch (section) {
+    case 'appearance':
+      return html`<${Appearance} prefs=${prefs} themes=${themes} current=${current} />`;
+    case 'playback':
+      return html`<${Playback} prefs=${prefs} />`;
+    case 'menu':
+      return html`<${MenuCard} pinnedPref=${prefs.pinnedLibraries} />`;
+    case 'home':
+      return html`<${HomeCard} />`;
+    case 'listening':
+      return html`<${ListeningCard} prefs=${prefs} />`;
+    case 'stats':
+      return html`<${StatsCard} />`;
+    case 'apps':
+      return [html`<${MusicAppsCard} key="apps" />`, html`<${ScrobblingCard} key="scrobbling" />`];
+    case 'devices':
+      return [quickConnect ? html`<${QuickConnectCard} key="qc" />` : null, html`<${InstallCard} key="install" />`];
+    case 'account':
+      return kids ? html`<${KidsCard} profile=${profile} />` : html`<${AccountCard} user=${user} profile=${profile} />`;
+    default:
+      return null; // a phone's section list
+  }
 }
 
 // ---------------- Appearance ----------------
 function Appearance({ prefs, themes, current }) {
-  // These start from what the page shows when the tab opens (a TV with no blur shows Solid, whatever the pref says).
-  const [start] = useState(() => {
-    const root = document.documentElement;
-    return {
-      glass: root.dataset.glass || 'tinted',
-      contrast: root.dataset.contrast === 'more',
-      oled: root.style.colorScheme === 'light' ? null : oledMode(prefs, themes.find((t) => t.id === current) || { colorScheme: 'dark' }),
-    };
-  });
+  const theme = themes.find((t) => t.id === current) || { colorScheme: 'dark' };
+  // Glass shows what the page does (a TV with no blur shows Solid, whatever the pref says).
+  const glass = document.documentElement.dataset.glass || 'tinted';
+  const contrast = contrastMode(prefs, { prefersMore: matchMedia('(prefers-contrast: more)').matches }) === 'more';
+  // Drawn again only when a theme or the accent changes, not with every other choice saved here.
+  const grid = useMemo(() => html`<${ThemeGrid} themes=${themes} current=${current} />`, [themes, current]);
+  const accent = useMemo(() => html`<${AccentPicker} prefs=${prefs} themes=${themes} themeId=${current} />`, [prefs.accent, themes, current]);
+  return [
+    html`<${SettingGroup} key="theme" title="Theme">${grid}${accent}<//>`,
+    html`<${SettingGroup} key="effects" title="Effects">
+      <${SettingRow} label="Glass" hint="How see-through menus and panels are. Solid is easiest to read and fastest on TVs." note=${contrast ? 'Solid while More contrast is on.' : null} locked=${contrast}>
+        <${PillChoice} options=${[['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']]} value=${contrast ? 'solid' : glass} onPick=${(v) => savePrefs({ glass: v, reduceEffects: null }, 'glass', 'the glass setting')} />
+      <//>
+      ${theme.colorScheme === 'light'
+        ? null
+        : html`<${SettingRow} key="oled" label="True black" hint="A black page with thin edges on panels. Saves power on OLED TVs and phones.">
+            <${Toggle} checked=${oledMode(prefs, theme)} onChange=${(v) => savePrefs({ oled: v }, 'true black', 'the true black setting')} />
+          <//>`}
+      <${SettingRow} key="motion" label="Reduce motion" hint="Nothing grows, slides or zooms. Fades stay, so you can still see what changed.">
+        <${Toggle} checked=${prefs.reduceMotion} onChange=${(v) => savePrefs({ reduceMotion: v }, 'reduce motion', 'the reduce motion setting')} />
+      <//>
+      <${SettingRow} key="cards" label="Play previews on cards" hint="After a moment on a title, a few silent seconds of it play on the card. Never on kids profiles or with Reduce motion on.">
+        <${Toggle} checked=${prefs.cardPreviews !== false} onChange=${(v) => savePrefs({ cardPreviews: v }, 'card previews', 'the card previews setting')} />
+      <//>
+    <//>`,
+    html`<${SettingGroup} key="reading" title="Reading">
+      <${SettingRow} label="Text size" hint="Makes the words bigger everywhere in Atomix.">
+        <${PillChoice} options=${[[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']]} value=${prefs.textScale || 1} onPick=${(v) => savePrefs({ textScale: v }, 'text size')} />
+      <//>
+      <${SettingRow} label="More contrast" hint="Stronger text, solid panels and clear edges on buttons and cards.">
+        <${Toggle} checked=${contrast} onChange=${(v) => savePrefs({ contrast: v ? 'more' : 'normal' }, 'more contrast', 'the more contrast setting')} />
+      <//>
+    <//>`,
+  ];
+}
+
+function ThemeGrid({ themes, current }) {
   const grid = useRef(null);
-  useRovingRadios(grid);
-  return html`<${Panel} title="Appearance">
-    <div class="theme-grid" role="radiogroup" aria-label="Theme" ref=${grid}>
+  useRovingGrid(grid);
+  return html`<${SettingRow} wide label="Theme">
+    ${({ labelledby }) => html`<div class="theme-grid" role="radiogroup" aria-labelledby=${labelledby} ref=${grid}>
       ${themes.map((t) => html`<${ThemeCard} key=${t.id} theme=${t} selected=${t.id === current} />`)}
-    </div>
-    <${AccentPicker} prefs=${prefs} themes=${themes} themeId=${current} />
-    <${Toggle} label="Reduce motion" checked=${prefs.reduceMotion} onChange=${(v) => savePrefs({ reduceMotion: v }, 'reduce motion', 'the reduce motion setting')} hint="Nothing grows, slides or zooms. Fades stay, so you can still see what changed." />
-    <${PillChoice}
-      label="Glass"
-      options=${[['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']]}
-      value=${start.glass}
-      onPick=${(v) => savePrefs({ glass: v, reduceEffects: null }, 'glass', 'the glass setting')}
-      hint="How see-through menus and panels are. Solid is easiest to read and fastest on TVs."
-    />
-    ${start.oled === null
-      ? null
-      : html`<${Toggle} label="True black (for OLED screens)" checked=${start.oled} onChange=${(v) => savePrefs({ oled: v }, 'true black', 'the true black setting')} hint="A black page with thin edges on panels. Saves power on OLED TVs and phones." />`}
-    <${Toggle} label="More contrast" checked=${start.contrast} onChange=${(v) => savePrefs({ contrast: v ? 'more' : 'normal' }, 'more contrast', 'the more contrast setting')} hint="Stronger text, solid panels and clear edges on buttons and cards." />
-    <${PillChoice}
-      label="Text size"
-      options=${[[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']]}
-      value=${prefs.textScale || 1}
-      onPick=${(v) => savePrefs({ textScale: v }, 'text size')}
-      hint="Makes the words bigger everywhere in Atomix."
-    />
-    <${Toggle}
-      label="Play previews on cards"
-      checked=${prefs.cardPreviews !== false}
-      onChange=${(v) => savePrefs({ cardPreviews: v }, 'card previews', 'the card previews setting')}
-      hint="After a moment on a title, a few silent seconds of it play on the card. Never on kids profiles or with Reduce motion on."
-    />
+    </div>`}
   <//>`;
 }
 
@@ -118,15 +132,35 @@ function ThemeCard({ theme: t, selected }) {
 // Ten curated colours, "Theme default" and a "Custom…" hex field, in every theme. The colour is stored as chosen; each
 // theme clamps it to what reads on it (tint.js clampAccent), and each swatch shows the clamped colour for the theme in
 // use. Swatches are plain buttons with aria-pressed and the colour's name, so the arrows reach them like any control.
+// The strip under them wears the page's accent; while the focus is on a colour (or a colour is typed) it wears that one,
+// set on the strip's element alone, with no redraw: the page itself takes a colour only once it is picked (on <html> the
+// focus's every move would repaint the page).
 const BAD_HEX = 'Enter a colour like #3a7bff.';
 const schemeOf = (themes, id) => (themes.find((t) => t.id === id)?.colorScheme === 'light' ? 'light' : 'dark');
 const hintText = (themes, id) => (themes.find((t) => t.id === id)?.artworkTint ? 'Used when a title has no artwork to take its colour from. ' : '') + 'Each colour is adjusted so it stays readable in this theme.';
 
+// The swatches as each scheme shows them: the colour maths is done once a scheme, not at every visit.
+const SHOWN = new Map();
+function swatchesFor(scheme) {
+  if (!SHOWN.has(scheme)) SHOWN.set(scheme, ACCENT_SWATCHES.map((s) => ({ ...s, shown: clampAccent(s.hex, scheme) })).map((s) => ({ ...s, ink: onAccent(s.shown) })));
+  return SHOWN.get(scheme);
+}
+
+/** The strip's colour: `shown`, or (null) the page's own accent again. */
+function wear(strip, shown) {
+  for (const [prop, v] of [['--accent', shown], ['--on-accent', shown && onAccent(shown)]]) {
+    if (v) strip.style.setProperty(prop, v);
+    else strip.style.removeProperty(prop);
+  }
+}
+
 function AccentPicker({ prefs, themes, themeId }) {
-  const labelId = useId('accent');
-  const hexId = `${labelId}-hex`;
-  const errorId = `${labelId}-error`;
+  const id = useId('accent');
+  const hexId = `${id}-hex`;
+  const errorId = `${id}-error`;
   const scheme = schemeOf(themes, themeId);
+  const swatches = swatchesFor(scheme);
+  const strip = useRef(null);
   const [chosen, setChosen] = useState(() => (prefs.accent ? prefs.accent.toLowerCase() : null));
   const [picks, setPicks] = useState(0); // each pick that saved: the field shows the colour again
   const [invalid, setInvalid] = useState(null); // no aria-invalid until the field is first checked or a colour is picked
@@ -143,6 +177,7 @@ function AccentPicker({ prefs, themes, themeId }) {
     } catch {
       return; // save() has said what went wrong
     }
+    if (!value) wear(strip.current, null); // the page shows the theme's own now
     setChosen(value);
     setPicks((n) => n + 1);
   }
@@ -157,15 +192,33 @@ function AccentPicker({ prefs, themes, themeId }) {
       fromField();
     }
   };
+  // Theme default: the page's own accent while it is the choice, else the theme's own (theme.json, not clamped: it is as
+  // the theme has it). In the Custom field and on Apply: what is typed.
+  const preview = themes.find((t) => t.id === themeId)?.preview;
+  const themeColour = chosen ? preview?.defaultAccent || preview?.accent : null;
+  const typedColour = () => {
+    const full = parseHex(hex.current.value);
+    return full && clampAccent(full, scheme);
+  };
+  const focusIn = (e) => {
+    const b = e.target.closest('[data-hex], .accent-default');
+    wear(strip.current, !b ? typedColour() : b.dataset.hex ? swatches.find((s) => s.hex === b.dataset.hex).shown : themeColour);
+  };
+  const focusOut = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) wear(strip.current, null);
+  };
+  const typed = () => {
+    setInvalid('false');
+    const shown = typedColour();
+    if (shown) wear(strip.current, shown);
+  };
+  // Only on the chosen one (ten unseen ticks would be a sixth of the section, drawn at every visit).
   const tick = html`<span class="accent-tick" aria-hidden="true"><${Icon} name="check" size=${18} /></span>`;
-  return html`<div class="field accent-picker">
-    <p class="field-label" id=${labelId}>Accent colour</p>
-    <p class="hint">${hintText(themes, themeId)}</p>
-    <div class="accent-swatches" role="group" aria-labelledby=${labelId}>
-      <button type="button" class="btn btn-ghost accent-default" aria-pressed=${String(!chosen)} onClick=${() => pick(null)}>${tick}<span>Theme default</span></button>
-      ${ACCENT_SWATCHES.map((s) => {
-        const shown = clampAccent(s.hex, scheme);
-        return html`<button
+  const picker = ({ labelledby, describedby }) => html`<div class="accent-picker" onfocusin=${focusIn} onfocusout=${focusOut}>
+    <div class="accent-swatches" role="group" aria-labelledby=${labelledby} aria-describedby=${describedby}>
+      <button type="button" class="btn btn-ghost accent-default" aria-pressed=${String(!chosen)} onClick=${() => pick(null)}>${chosen ? null : tick}<span>Theme default</span></button>
+      ${swatches.map(
+        (s) => html`<button
           key=${s.hex}
           type="button"
           class="accent-swatch"
@@ -173,10 +226,10 @@ function AccentPicker({ prefs, themes, themeId }) {
           aria-label=${s.name}
           title=${s.name}
           data-hex=${s.hex}
-          style=${{ '--sw': shown, '--sw-ink': onAccent(shown) }}
+          style=${{ '--sw': s.shown, '--sw-ink': s.ink }}
           onClick=${() => pick(s.hex)}
-        >${tick}</button>`;
-      })}
+        >${s.hex === chosen ? tick : null}</button>`,
+      )}
     </div>
     <div class="accent-custom">
       <label for=${hexId} class="field-label">Custom…</label>
@@ -195,12 +248,18 @@ function AccentPicker({ prefs, themes, themeId }) {
         aria-invalid=${invalid}
         ref=${hex}
         onKeyDown=${keyDown}
-        onInput=${() => setInvalid('false')}
+        onInput=${typed}
       />
       <${Button} label="Apply" variant="primary" attrs=${{ class: 'btn btn-primary accent-apply' }} onClick=${fromField} />
     </div>
     <p class="accent-error" id=${errorId} role="alert">${invalid === 'true' ? BAD_HEX : ''}</p>
+    <div class="accent-strip" aria-hidden="true" ref=${strip}>
+      <span class="accent-strip-play">Play</span>
+      <span class="accent-strip-bar"><span></span></span>
+      <span class="accent-strip-new">New</span>
+    </div>
   </div>`;
+  return html`<${SettingRow} wide label="Accent colour" hint=${hintText(themes, themeId)}>${picker}<//>`;
 }
 
 // ---------------- Playback ----------------
@@ -211,23 +270,25 @@ const language = (e) => e.currentTarget.value.trim().toLowerCase() || null;
 function Playback({ prefs }) {
   const subLang = useSeeded(prefs.subtitleLanguage || '');
   const audioLang = useSeeded(prefs.audioLanguage || '');
-  return html`<${Panel} title="Playback">
-    <div class="form-grid">
-      <${Field} label="Default quality" hint="Lower quality converts video on the server to save bandwidth.">
-        <${Select} options=${QUALITIES} value=${prefs.quality || 'original'} onChange=${(v) => savePrefs({ quality: v }, 'default quality')} />
-      <//>
-      <${Field} label="Subtitle size">
-        <${Select} options=${SUB_SIZES} value=${prefs.subtitleSize || 1} onChange=${(v) => savePrefs({ subtitleSize: Number(v) }, 'subtitle size')} />
-      <//>
-      <${Field} label="Preferred subtitle language" hint="Two-letter code. Leave empty to only show forced subtitles.">
-        <input placeholder="e.g. en" maxlength="3" size="6" ref=${subLang} onChange=${(e) => savePrefs({ subtitleLanguage: language(e) }, 'subtitle language')} />
-      <//>
-      <${Field} label="Preferred audio language">
-        <input placeholder="e.g. en" maxlength="3" size="6" ref=${audioLang} onChange=${(e) => savePrefs({ audioLanguage: language(e) }, 'audio language')} />
-      <//>
-    </div>
-    <${Toggle} label="Play the next episode automatically" checked=${prefs.autoplayNext !== false} onChange=${(v) => savePrefs({ autoplayNext: v }, 'autoplay', 'the autoplay setting')} />
-    <${Toggle} label="Skip intros automatically" checked=${prefs.skipIntros === true} onChange=${(v) => savePrefs({ skipIntros: v }, 'skip intros', 'the skip intros setting')} hint="You can still choose Watch it when it skips." />
+  return html`<${SettingGroup}>
+    <${SettingRow} label="Default quality" hint="Lower quality converts video on the server to save bandwidth.">
+      <${Select} options=${QUALITIES} value=${prefs.quality || 'original'} onChange=${(v) => savePrefs({ quality: v }, 'default quality')} />
+    <//>
+    <${SettingRow} label="Subtitle size" hint="How big subtitles are, on every device.">
+      <${Select} options=${SUB_SIZES} value=${prefs.subtitleSize || 1} onChange=${(v) => savePrefs({ subtitleSize: Number(v) }, 'subtitle size')} />
+    <//>
+    <${SettingRow} label="Preferred subtitle language" hint="Two-letter code. Leave empty to only show forced subtitles.">
+      <${Field}><input placeholder="e.g. en" maxlength="3" size="6" ref=${subLang} onChange=${(e) => savePrefs({ subtitleLanguage: language(e) }, 'subtitle language')} /><//>
+    <//>
+    <${SettingRow} label="Preferred audio language" hint="Two-letter code, for example en. Leave empty to use each title's own.">
+      <${Field}><input placeholder="e.g. en" maxlength="3" size="6" ref=${audioLang} onChange=${(e) => savePrefs({ audioLanguage: language(e) }, 'audio language')} /><//>
+    <//>
+    <${SettingRow} label="Play the next episode automatically" hint="When an episode ends, the next one starts.">
+      <${Toggle} checked=${prefs.autoplayNext !== false} onChange=${(v) => savePrefs({ autoplayNext: v }, 'autoplay', 'the autoplay setting')} />
+    <//>
+    <${SettingRow} label="Skip intros automatically" hint="You can still choose Watch it when it skips.">
+      <${Toggle} checked=${prefs.skipIntros === true} onChange=${(v) => savePrefs({ skipIntros: v }, 'skip intros', 'the skip intros setting')} />
+    <//>
   <//>`;
 }
 
@@ -255,8 +316,7 @@ function MenuCard({ pinnedPref }) {
     const target = focus.control === 'pin' ? row?.querySelector('input') : buttons.find((b) => b.textContent.trim() === focus.control) || row?.querySelector('input');
     target?.focus();
   }, [focus]);
-  return html`<${Panel} title="Menu">
-    <p class="hint">Pinned libraries show in the menu in this order. The rest are under More libraries.</p>
+  return html`<${SettingGroup}><${SettingRow} wide hint="Pinned libraries show in the menu in this order. The rest are under More libraries.">
     <div class="menu-libraries" ref=${box}>
       ${[...pinned, ...rest].map((l) => {
         const i = ids.indexOf(l.id);
@@ -267,20 +327,19 @@ function MenuCard({ pinnedPref }) {
         </div>`;
       })}
     </div>
-  <//>`;
+  <//><//>`;
 }
 
 // ---------------- Listening (v0.22): audiobooks and podcasts skip back and forward by these ----------------
 function ListeningCard({ prefs }) {
   const pick = (values, current, key, label) =>
-    html`<${Field} label=${label}><${Select} options=${values.map((v) => [v, `${v} seconds`])} value=${current} onChange=${(v) => savePrefs({ [key]: Number(v) }, label.toLowerCase(), `the ${label.toLowerCase()} time`)} /><//>`;
-  return html`<${Panel} title="Listening">
-    <p class="muted">For audiobooks and podcasts: the skip buttons, J and L, and Left and Right on the player bar.</p>
-    <div class="form-grid">
-      ${pick([5, 10, 15, 30, 45, 60], prefs.spokenBack ?? 15, 'spokenBack', 'Skip back')}
-      ${pick([10, 15, 30, 45, 60, 90, 120], prefs.spokenForward ?? 30, 'spokenForward', 'Skip forward')}
-    </div>
-    <${Toggle} label="Even out volume between songs" checked=${prefs.levelVolume !== false} onChange=${(v) => savePrefs({ levelVolume: v }, 'volume levelling', 'the volume levelling setting')} hint="Quiet and loud songs play at about the same volume. Not on iPhone or iPad." />
+    html`<${SettingRow} label=${label}><${Select} options=${values.map((v) => [v, `${v} seconds`])} value=${current} onChange=${(v) => savePrefs({ [key]: Number(v) }, label.toLowerCase(), `the ${label.toLowerCase()} time`)} /><//>`;
+  return html`<${SettingGroup}>
+    ${pick([5, 10, 15, 30, 45, 60], prefs.spokenBack ?? 15, 'spokenBack', 'Skip back')}
+    ${pick([10, 15, 30, 45, 60, 90, 120], prefs.spokenForward ?? 30, 'spokenForward', 'Skip forward')}
+    <${SettingRow} label="Even out volume between songs" hint="Quiet and loud songs play at about the same volume. Not on iPhone or iPad.">
+      <${Toggle} checked=${prefs.levelVolume !== false} onChange=${(v) => savePrefs({ levelVolume: v }, 'volume levelling', 'the volume levelling setting')} />
+    <//>
   <//>`;
 }
 
@@ -310,33 +369,38 @@ function AccountCard({ user, profile }) {
     }
     fields.reset();
   }
-  return html`<${Panel} title="Account">
-    <div class="form-grid">
-      <${Field} label="Display name"><input maxlength="40" autocomplete="nickname" ref=${displayName} onChange=${rename} /><//>
-      <div>
+  return [
+    html`<${SettingGroup} key="account">
+      <${SettingRow} label="Display name">
+        <${Field}><input maxlength="40" autocomplete="nickname" ref=${displayName} onChange=${rename} /><//>
+      <//>
+      <${SettingRow} wide>
         <p class="muted">${`Signed in as ${user.username} (${user.role}) · watching as ${profile.name}`}</p>
         <div class="actions">
           <${Button} label="Switch profile" icon="users" variant="ghost" href="#/profiles" />
           <${Button} label="Sign out" icon="logout" variant="ghost" onClick=${signOut} />
         </div>
-      </div>
-    </div>
-    <h3>Change password</h3>
-    <form class="stack" ref=${form} onSubmit=${changePassword}>
-      <${Field} label="Current password"><input type="password" autocomplete="current-password" required=${true} ref=${cur} /><//>
-      <${Field} label="New password" hint="At least 8 characters."><input type="password" autocomplete="new-password" required=${true} minlength="8" ref=${next} /><//>
-      <${Field} label="Confirm new password"><input type="password" autocomplete="new-password" required=${true} minlength="8" ref=${confirm} /><//>
-      <${Button} label="Change password" type="submit" variant="secondary" />
-    </form>
-  <//>`;
+      <//>
+    <//>`,
+    html`<${SettingGroup} key="password" title="Change password">
+      <${SettingRow} wide>
+        <form class="stack" ref=${form} onSubmit=${changePassword}>
+          <${Field} label="Current password"><input type="password" autocomplete="current-password" required=${true} ref=${cur} /><//>
+          <${Field} label="New password" hint="At least 8 characters."><input type="password" autocomplete="new-password" required=${true} minlength="8" ref=${next} /><//>
+          <${Field} label="Confirm new password"><input type="password" autocomplete="new-password" required=${true} minlength="8" ref=${confirm} /><//>
+          <${Button} label="Change password" type="submit" variant="secondary" />
+        </form>
+      <//>
+    <//>`,
+  ];
 }
 
 function KidsCard({ profile }) {
-  return html`<${Panel} title="Profile">
+  return html`<${SettingGroup}><${SettingRow} wide>
     <div class="profile-line">
       <${Avatar} profile=${profile} size=${48} />
       <div><strong>${profile.name}</strong><p class="muted">Kids profile</p></div>
     </div>
     <div class="actions"><${Button} label="Switch profile" icon="users" href="#/profiles" /></div>
-  <//>`;
+  <//><//>`;
 }

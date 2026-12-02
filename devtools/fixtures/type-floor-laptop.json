@@ -83,14 +83,6 @@
       "size": "14.4px",
       "weight": "600"
     },
-    ".hint": {
-      "size": "11.88px",
-      "weight": "400"
-    },
-    ".toggle-hint": {
-      "size": "14.4px",
-      "weight": "400"
-    },
     ".page-head .count": null
   }
 }

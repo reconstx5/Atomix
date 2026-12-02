@@ -170,10 +170,10 @@ html[data-glass="solid"] { --glass-alpha: 0.92; --glass-blur: 0px; }
    theme's :root and Orbit's html[data-layout] blocks, so the mode wins in every theme. */
 /* True black, for OLED screens (dark themes only): the page is #000; panels and dialogs get a hairline edge instead. */
 :root[data-oled] { --n-1: #000; --n-2: #000; --app-bg: #000; --bg: #000; --bg-2: #000; }
-:root[data-oled] :is(.panel, .details-panel, .dialog, .player-menu, .card-art)::after {
+:root[data-oled] :is(.panel, .set-rows, .details-panel, .dialog, .player-menu, .card-art)::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border-subtle); pointer-events: none;
 }
-:root[data-oled] :is(.panel, .details-panel) { position: relative; } /* not dialogs: a modal dialog is already placed, and relative would make it scroll the page */
+:root[data-oled] :is(.panel, .set-rows, .details-panel) { position: relative; } /* not dialogs: a modal dialog is already placed, and relative would make it scroll the page */
 :root[data-oled] .environment { display: none !important; }
 /* More contrast: secondary text as strong as main text, 2 px edges on controls and cards, a 4 px focus ring. */
 :root[data-contrast="more"] { --text-low: var(--text-high); --text-dim: var(--text); --focus-width: 4px; --border-subtle: var(--border-strong); }

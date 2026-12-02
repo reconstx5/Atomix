@@ -79,7 +79,6 @@
 :where(html[data-layout="orbit"]) .cast-pill.is-ended .cast-pill-title { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .remote-seek-wrap .time { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .remote-upnext-title { font-size: 1.15rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
-:where(html[data-layout="orbit"]) .cast-devices-title { font-size: 1rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .seek-preview-step { font-size: 0.8rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .live-initials { font-size: 0.85rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
 :where(html[data-layout="orbit"]) .live-radio { font-size: 0.7rem; } /* off-scale: Orbit keeps today's size (it has its own --t-* scale) */
@@ -140,9 +139,10 @@ body[data-layout="orbit"] { --gutter: calc(96 * var(--px)); --header-h: 0px; }
   body[data-layout="orbit"][data-view="page"] .episode-browser .row-scroller { margin-left: calc(-1 * (var(--gutter) + var(--rail-pad))); }
   body[data-layout="orbit"][data-view="page"] .row-prev { left: calc(var(--gutter) - 16px); }
   /* Music is a pill bottom-right: Settings' Save button keeps above it. */
-  html.has-mini body[data-layout="orbit"] .sticky-actions { bottom: calc(150 * var(--px)); }
-  html.has-cast body[data-layout="orbit"] .sticky-actions { bottom: calc(150 * var(--px)); }
-  html.has-mini.has-cast body[data-layout="orbit"] .sticky-actions { bottom: calc(262 * var(--px)); }
+  html:is(.has-mini, .has-cast) body[data-layout="orbit"] .set-rail { --rail-clear: calc(150 * var(--px)); }
+  html.has-mini.has-cast body[data-layout="orbit"] .set-rail { --rail-clear: calc(262 * var(--px)); }
+  html:is(.has-mini, .has-cast) body[data-layout="orbit"] .server-form { --save-off: calc(150 * var(--px)); --save-clear: 0px; }
+  html.has-mini.has-cast body[data-layout="orbit"] .server-form { --save-off: calc(262 * var(--px)); --save-clear: calc(112 * var(--px)); }
 }
 body[data-layout="orbit"][data-view="page"] .view { padding: calc(128 * var(--px)) 0 calc(64 * var(--px)); animation: fade-in var(--dur-fast) var(--ease-out); } /* v0.28: travel belongs to the screen change */
 
@@ -265,17 +265,18 @@ body[data-layout="orbit"] .orbit-profile .avatar { width: max(32px, calc(40 * va
   html.pill-hidden body[data-layout="orbit"] .orbit-cluster:not(:focus-within) { transform: translateY(calc(-100% - 24px - env(safe-area-inset-top))); }
   body[data-layout="orbit"] .orbit-cluster .nav-clock { display: none; }
   body[data-layout="orbit"] .orbit-tool { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
-  /* Settings: the sections are a row of chips you can swipe, the panel is full width, Save clears the dock. */
-  body[data-layout="orbit"] .settings-layout { grid-template-columns: 1fr; gap: 16px; } /* off-scale: Orbit's own spacing */
-  body[data-layout="orbit"] .settings-tabs { position: static; flex-direction: row; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)); padding: 4px var(--gutter); } /* off-scale: Orbit's own spacing */
-  body[data-layout="orbit"] .settings-tabs::-webkit-scrollbar { display: none; }
-  body[data-layout="orbit"] .settings-tab { flex: none; min-height: 40px; padding: 0 14px; } /* off-scale: Orbit's own spacing */
-  body[data-layout="orbit"] .settings-tab[aria-current="page"] { box-shadow: none; }
-  body[data-layout="orbit"] .settings-content { max-width: none; }
-  body[data-layout="orbit"] .sticky-actions { bottom: calc(96px + env(safe-area-inset-bottom)); }
-  html.has-mini body[data-layout="orbit"] .sticky-actions { bottom: calc(190px + env(safe-area-inset-bottom)); }
-  html.has-cast body[data-layout="orbit"] .sticky-actions { bottom: calc(190px + env(safe-area-inset-bottom)); }
-  html.has-mini.has-cast body[data-layout="orbit"] .sticky-actions { bottom: calc(286px + env(safe-area-inset-bottom)); }
+  /* Settings: the tabs are a row of chips you can swipe, Save clears the dock. */
+  body[data-layout="orbit"] .settings-tabs { --edge: var(--gutter); }
+  body[data-layout="orbit"] .settings-tab { min-height: 40px; padding: 0 14px; } /* off-scale: Orbit's own spacing */
+  body[data-layout="orbit"] .settings-tab-label { padding-left: 14px; } /* off-scale: Orbit's own spacing: over its tab's words */
+  body[data-layout="orbit"] .settings-content .actions .btn { max-width: 100%; white-space: normal; } /* a long label at Text size Largest wraps (C1 max scale) */
+  /* A rail beside the section (over 860 px): the dock, and what sits on it, never cover its last items. */
+  body[data-layout="orbit"] .set-rail { --rail-clear: calc(96px + env(safe-area-inset-bottom)); }
+  html:is(.has-mini, .has-cast) body[data-layout="orbit"] .set-rail { --rail-clear: calc(190px + env(safe-area-inset-bottom)); }
+  html.has-mini.has-cast body[data-layout="orbit"] .set-rail { --rail-clear: calc(286px + env(safe-area-inset-bottom)); }
+  body[data-layout="orbit"] .server-form { --save-off: calc(96px + env(safe-area-inset-bottom)); }
+  html:is(.has-mini, .has-cast) body[data-layout="orbit"] .server-form { --save-off: calc(190px + env(safe-area-inset-bottom)); --save-clear: 0px; }
+  html.has-mini.has-cast body[data-layout="orbit"] .server-form { --save-off: calc(286px + env(safe-area-inset-bottom)); --save-clear: 96px; }
 }
 /* Six entries and a label fit only a wider screen; below that the page you're on is shown by its highlight alone. */
 @media (min-width: 560px) and (max-width: 999px), (min-width: 560px) and (orientation: portrait) {

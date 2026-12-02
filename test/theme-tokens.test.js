@@ -63,6 +63,13 @@ for (const t of THEMES) for (const supports of MODES) {
     for (let i = 1; i <= 12; i++) { colour(m, `--n-${i}`); colour(m, `--a-${i}`); }
   });
 
+  test(`${t} (${supports}): theme.json's preview gives the accent the theme has without a chosen one (Settings' strip)`, () => {
+    const { preview } = JSON.parse(read(`themes/${t}/theme.json`));
+    const m = tokensOf(t, supports);
+    const want = m.get('--accent').startsWith('var(--tint') ? colour(m, '--tint-default') : colour(m, '--accent');
+    near(parseColor(preview.defaultAccent || preview.accent), want, `${t} default accent`);
+  });
+
   test(`${t} (${supports}): old token names keep today's colours (except the ones retuned for contrast)`, () => {
     const was = JSON.parse(read('test/fixtures/old-theme-tokens.json'))[t];
     const m = tokensOf(t, supports);

@@ -64,7 +64,7 @@ for (const theme of ['midnight', 'orbit']) {
   check(`${theme} Largest text: card titles 1.3×`, Math.abs(size[1.3] - size[1] * 1.3) <= 1, `${size[1]} → ${size[1.3]}`);
   for (const vp of [[390, 844], [1920, 1080]]) {
     await at(theme, vp, { textScale: 1.3 }, async (page) => {
-      for (const hash of ['#/', '#/library/1', '#/item/1', '#/settings']) {
+      for (const hash of ['#/', '#/library/1', '#/item/1', '#/settings', '#/settings/profile/appearance', '#/settings/server/general']) {
         await fresh(page, hash);
         const w = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
         check(`${theme} Largest text ${vp.join('×')} ${hash}: no sideways scroll`, w[0] <= w[1] + 1, w.join(' > '));

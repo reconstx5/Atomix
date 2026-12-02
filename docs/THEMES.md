@@ -34,7 +34,7 @@ themes/
 - `artworkTint` (optional, `true`): declares that the theme's CSS paints with `--tint` (the title's artwork colour). It sets `html[data-artwork-tint]` (present when on, absent when off) for theme CSS to key on, and changes the Settings accent hint to say the chosen accent is used when a title has no artwork. It does not recolour anything by itself.
 - `backdropFollowsFocus` (optional, `true`): the page backdrop follows the focused card (`html[data-follow-focus]` is present when on, absent when off).
   Only real `true` values count; anything else is off.
-- `preview`: colours for the little preview card in the theme picker.
+- `preview`: colours for the little preview card in the theme picker; its optional `defaultAccent` is the colour Settings → Appearance shows for "Theme default" in the accent choice (it falls back to `accent`).
 - `stylesheet` (optional): CSS file name if it isn't `theme.css`.
 
 ## theme.css

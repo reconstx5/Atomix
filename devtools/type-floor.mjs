@@ -10,7 +10,7 @@ import path from 'node:path';
 import { open, go, check, failed } from './lib.mjs';
 
 const THEMES = ['arctic', 'arctic-side', 'daylight', 'harbour', 'midnight', 'obsidian', 'orbit'];
-const PAGES = ['#/', '#/library/1', '#/item/1', '#/live', '#/settings'];
+const PAGES = ['#/', '#/library/1', '#/item/1', '#/live', '#/settings', '#/settings/profile/playback', '#/settings/server/general'];
 const FIXTURE = new URL('./fixtures/type-floor-laptop.json', import.meta.url);
 
 // What counts as metadata and as a card title (the floor is 24 px; Orbit's card titles 22).
@@ -22,7 +22,7 @@ const LAPTOP = {
   home: ['#/', ['html', '.orbit-menu .nav-link', '.orbit-clock, .nav-clock', '.row h2, .row-title', '.card-title', '.card-sub', '.spot-title', '.spot-meta', '.badge', '.spot-genres']],
   title: ['#/item/1', ['.detail-title, h1', '.meta-line', '.detail-synopsis, .detail-info p', '.btn']],
   live: ['#/live', ['.live-card-name', '.live-card-next', '.live-card-num', '.live-badge']],
-  settings: ['#/settings', ['h1, h2', 'label', '.hint', '.toggle-hint', '.page-head .count']],
+  settings: ['#/settings', ['h1, h2', 'label', '.page-head .count']],
 };
 
 /** In the page: every visible text node's element below `min` px, plus the classified elements' sizes. */

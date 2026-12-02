@@ -2,7 +2,7 @@
 import { api, setUnauthorizedHandler, setProfileRequiredHandler } from './api.js';
 import { h, icon, clear, logoMark } from './dom.js';
 import { initNavigation, focusFirst, isKeyboardMode, configureNavigation, openMenu } from './nav.js';
-import { toast, spinner, avatar, announce, ensureLiveRegions, openSheet, skeleton } from './components.js';
+import { toast, spinner, avatar, announce, ensureLiveRegions, openSheet, skeleton, confirmDialog } from './components.js';
 import { music, miniPlayer } from './music.js';
 import { castPill, setCastProfile } from './cast.js';
 import { backdropLayer, scrimLayer, environmentLayer, repaintEnvironment, routeStart, routeEnd } from './backdrop.js';
@@ -22,6 +22,7 @@ import { applyMotion } from './motion.js';
 import { glassMode, contrastMode, textScale, orderLibraries, movePinned, effectsReduced, oledMode } from './appearance-rules.js';
 import { historyStep } from './motion-rules.js';
 import { focusNowStep, focusMoved } from './focus-now-rules.js';
+import { backStep } from './nav-rules.js';
 import { noteStep, beginPageChange, initCapture } from './transitions.js';
 import { initCardMotion } from './card-motion.js';
 import { couldntText } from './toast-text.js';
@@ -224,13 +225,18 @@ const routes = [
   { pattern: /^\/person\/([^/]+)$/, keys: ['name'], view: lazyView('views/person.js'), nav: 'search' },
   { pattern: /^\/addons$/, view: lazyView('views/addons.js'), nav: 'addons' },
   { pattern: /^\/addons\/([\w-]+)\/([\w-]+)$/, keys: ['plugin', 'source'], view: lazyView('views/addons.js'), nav: 'addons' },
-  { pattern: /^\/settings(?:\/([\w-]+))?$/, keys: ['tab'], view: lazyView('views/settings.js'), nav: 'settings' },
+  // A route may keep its view on an address change: when keep(prev, next) is true and the view exported update(),
+  // render() calls update(nextParams) instead of cleanup + load + Screen. No transition, no skeleton, no request.
+  // Its beforeLeave() (Settings: the Server tab's unsaved changes) is asked before the address leaves it (askFirst).
+  // (Plain #/settings is the Profile tab: the first one for everyone.)
+  { pattern: /^\/settings(?:\/([\w-]+))?(?:\/([\w-]+))?$/, keys: ['tab', 'section'], keep: (prev, next) => (prev.tab || 'profile') === (next.tab || 'profile'), view: lazyView('views/settings.js'), nav: 'settings' },
   { pattern: /^\/profiles$/, view: lazyView('views/profiles.js'), picker: true },
 ];
 
 let main;
 let navEl;
 let cleanup = null;
+let kept = null; // the view that is up, when it can follow the address itself: { route, path, params, update, beforeLeave, entry, visited } (keptHere)
 let renderToken = 0;
 
 // ---- Theming ----
@@ -468,6 +474,13 @@ export function navigate(hash, { replace = false } = {}) {
   } else location.hash = hash;
 }
 
+/** The address without its query, once the page has read it: the same history entry, and nothing is drawn again. */
+export function dropQuery() {
+  const hash = `#${parseHash().path}`;
+  history.replaceState(null, '', hash);
+  visited[visited.length - 1] = hash;
+}
+
 window.addEventListener('hashchange', (e) => {
   const step = historyStep(visited, location.hash || '#/');
   visited = step.visited;
@@ -510,6 +523,14 @@ function forwardWheel(e) {
 /** Back (the remote's Back, Backspace), once dialogs and the menu have had their turn. */
 function onBackKey() {
   if (!state.profile && state.user) return; // "Who's watching?" is not a page to go back from
+  // A screen that belongs to a list (a phone's Settings section): to the list, wherever it was opened from.
+  const up = main.querySelector('a[data-nav-back]');
+  if (up) {
+    const list = [up.getAttribute('href'), up.dataset.navBack];
+    if (backStep(list, visited[visited.length - 2]) === 'back') goBack();
+    else navigate(list[0], { replace: true });
+    return;
+  }
   const onHome = parseHash().path === '/';
   const row = document.activeElement?.closest?.('.home-rows .row');
   const atTop = !row || row === main.querySelector('.home-rows .row');
@@ -547,12 +568,130 @@ function applyFocusNow() {
 }
 
 let announcedPath = null;
-async function render() {
+/** A new page is news to a screen reader: its name, once per address. */
+function announcePage(path) {
+  if (announcedPath !== path) announce(document.title.split(' · ')[0] || document.title);
+  announcedPath = path;
+}
+
+// A dialog left open by the browser's Back button would cover the next page.
+function closeDialogs() {
+  for (const d of document.querySelectorAll('dialog[open]')) d.close('cancel');
+}
+
+const routeParams = (route, path) => {
+  const m = route.pattern.exec(path);
+  const params = {};
+  (route.keys || []).forEach((k, i) => (params[k] = m[i + 1]));
+  return params;
+};
+
+/**
+ * An address change inside the page that is up, when its route says to keep the view (`keep`): the view follows it
+ * itself (update), and nothing else happens here: no cleanup, no transition, no focus or scroll. The same path drawn
+ * again (refreshView, a new query) is not a change: it loads as usual. `kept` is only set once a page is fully up, so
+ * a change that comes while it is still loading is a full load too.
+ */
+function keepView() {
+  if (!kept || !state.user || !state.profile) return false;
+  const { path, query } = parseHash();
+  if (path === kept.path || (state.offline && !offlineAllowed(path, query))) return false;
+  if (routes.find((r) => r.pattern.test(path)) !== kept.route) return false;
+  const params = routeParams(kept.route, path);
+  if (!kept.route.keep(kept.params, params)) return false;
+  const view = kept;
+  keptHere(Object.assign(view, { path, params }));
+  noteStep('none'); // used up: a later refreshView() must not play it
+  closeDialogs();
+  view.update(params);
+  // update() may have sent the address on (a section that doesn't exist) or asked for a full load: that one announces.
+  if (kept === view && view.path === path) announcePage(path);
+  return true;
+}
+
+let asking = false; // the question about unsaved changes is open
+const entryNow = () => globalThis.navigation?.currentEntry?.key;
+
+/** The page that is up, and the history entry it is in, as it is now (an address it keeps is another entry). */
+function keptHere(view) {
+  return Object.assign(view, { entry: entryNow(), visited: [...visited] });
+}
+// Back or Forward between two entries of one address says nothing to render(): the page is in another entry all the same.
+globalThis.navigation?.addEventListener?.('currententrychange', () => {
+  if (kept && parseHash().path === kept.path) kept.entry = entryNow();
+});
+
+/**
+ * The address comes back to a page that never left; nothing is drawn. Its own history entry is gone to when the browser
+ * knows it (the Navigation API: whichever way and however far the address went, the history stays as it was); where it
+ * doesn't, or the entry has gone, the entry the person is on takes the address. Never a step on a guess.
+ */
+function comeBack(view) {
+  const replace = () => {
+    history.replaceState(null, '', `#${view.path}`);
+    // Where the history is by now isn't certain: the shorter reading, so goBack() never steps out of Atomix.
+    const stepped = [...visited.slice(0, -1), `#${view.path}`];
+    visited = stepped.length < view.visited.length ? stepped : [...view.visited];
+    keptHere(view);
+  };
+  const nav = globalThis.navigation;
+  if (!view.entry || entryNow() === view.entry || !nav.entries().some((e) => e.key === view.entry)) return replace();
+  nav.traverseTo(view.entry).committed.catch(() => {
+    if (kept === view && !asking && parseHash().path !== view.path) replace(); // the browser wouldn't
+  });
+}
+
+/**
+ * The address has left a page with unsaved changes (or the page is to be drawn again): the page stays, and the person is
+ * asked. Discard: on to the address as it is then. Keep editing: the address comes back (comeBack). Once the changes have
+ * been saved meanwhile nothing is left to ask: the question closes and the person goes on. Nobody is asked when there is
+ * no one to ask: signed out, the session ended, "Who's watching?" after idle time. One question at a time: an address
+ * that changes while it is open is the one Discard goes to, and one that comes back closes it.
+ */
+function askFirst(e) {
+  const view = kept;
+  const question = view?.beforeLeave && state.user && state.profile ? view.beforeLeave() : null;
+  if (!question) return false;
+  const home = parseHash().path === view.path;
+  if (home && (asking || e?.type === 'hashchange')) {
+    noteStep('none');
+    visited = [...view.visited];
+    if (asking) closeDialogs(); // the question too: Keep editing
+    return true; // the page is already there
+  }
+  if (asking) return true;
+  closeDialogs();
+  asking = true;
+  const answer = confirmDialog(question.title, '', { confirm: question.confirm, cancel: question.cancel, danger: true });
+  const off = question.onSaved(() => {
+    const open = document.querySelectorAll('dialog[open]');
+    if (open.length) open[open.length - 1].close('ok');
+  });
+  answer.then((discard) => {
+    asking = false;
+    off();
+    if (kept !== view) return; // signed out or locked meanwhile: that went on without asking
+    if (discard && (home || parseHash().path !== view.path)) {
+      const ask = view.beforeLeave;
+      view.beforeLeave = null;
+      const drawn = render();
+      if (kept === view) view.beforeLeave = ask; // the address was in the page again, at another section: it stayed
+      return drawn;
+    }
+    noteStep('none'); // the screen change it would have shown
+    if (parseHash().path !== view.path) comeBack(view);
+    question.stay();
+  });
+  return true;
+}
+
+async function render(e) {
   document.documentElement.classList.remove('pill-hidden'); // every page starts with the pill shown
+  if (keepView() || askFirst(e)) return;
   const token = ++renderToken;
   const change = beginPageChange(main); // before the old page's cleanup: it may empty the page
-  // A dialog left open by the browser's Back button would cover the next page.
-  for (const d of document.querySelectorAll('dialog[open]')) d.close('cancel');
+  closeDialogs();
+  kept = null;
   if (cleanup) {
     try {
       cleanup();
@@ -574,9 +713,7 @@ async function render() {
     navigate('#/', { replace: true });
     return;
   }
-  const m = route.pattern.exec(path);
-  const params = {};
-  (route.keys || []).forEach((k, i) => (params[k] = m[i + 1]));
+  const params = routeParams(route, path);
 
   document.body.dataset.view = route.fullscreen ? 'player' : route.picker ? 'auth' : 'page';
   // Videos and music don't play over each other.
@@ -594,7 +731,7 @@ async function render() {
     if (route.fullscreen || route.picker) return spinner('Loading page');
     const holder = h('div', { class: 'page-loading', role: 'status' }, h('span', { class: 'visually-hidden' }, 'Loading page'));
     const kind = path === '/' ? 'home' : /^\/library\//.test(path) ? 'library' : /^\/item\//.test(path) ? 'title' : 'page';
-    setTimeout(() => token === renderToken && holder.isConnected && holder.append(skeleton(kind)), Math.max(0, 1000 - (performance.now() - started)));
+    setTimeout(() => token === renderToken && holder.isConnected && holder.append(skeleton(kind)), Math.max(0, (route.keep ? 1300 : 1000) - (performance.now() - started))); // Settings draws its own frame after 1 s
     return holder;
   };
   if (route.fullscreen || route.picker || !change.hold()) {
@@ -629,10 +766,11 @@ async function render() {
     });
     if (token !== renderToken) return;
     routeEnd();
-    // A new page is news to a screen reader: its name, once per address (an in-page refresh says nothing — the
-    // action that caused it speaks for itself; the full-screen player says its own things).
-    if (!route.fullscreen && announcedPath !== path) announce(document.title.split(' · ')[0] || document.title);
-    announcedPath = path;
+    if (route.keep && mod.update) kept = keptHere({ route, path, params, update: mod.update, beforeLeave: mod.beforeLeave });
+    // Announced once per address (an in-page refresh says nothing — the action that caused it speaks for itself; the
+    // full-screen player says its own things).
+    if (!route.fullscreen) announcePage(path);
+    else announcedPath = path;
     // A page opened on one particular thing (a deep link such as the guide's ?channel=) marks it data-focus-now: it
     // gets the focus and stays in view, keyboard or not. Behind the splash the page is inert: settleSplash() focuses it.
     const opened = !route.fullscreen && main.querySelector('[data-focus-now]');

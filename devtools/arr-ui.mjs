@@ -1,7 +1,7 @@
 import { open, go, check, failed, BASE } from './lib.mjs';
 const { browser, context, page, errors } = await open();
 await context.request.put(`${BASE}/api/admin/settings`, { data: { requestUrl: 'http://192.168.1.20:5055' } });
-await go(page, '#/settings/server');
+await go(page, '#/settings/server/arr');
 await page.waitForSelector('.arr-card', { timeout: 15000 });
 await page.waitForTimeout(500);
 const addr = await page.textContent('.arr-address');

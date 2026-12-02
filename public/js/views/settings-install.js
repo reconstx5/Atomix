@@ -1,6 +1,7 @@
 // Settings → Profile → Install Atomix (v0.21): install the app on this device, or how to, or why it can't here.
 import { html, useState, useLayoutEffect } from '../ui.js';
 import { Button } from '../ui/basics.js';
+import { SettingGroup, SettingRow } from '../ui/forms.js';
 import { toast } from '../components.js';
 import { secure, installed, installPrompt } from '../offline/install.js';
 
@@ -29,5 +30,5 @@ export function InstallCard() {
         : html`<p>${iphone ? 'In Safari: Share → Add to Home Screen.' : 'Use your browser’s menu: Install Atomix (or Add to Home screen).'}</p>`,
       downloads,
     ];
-  return html`<section class="panel install-card"><h2>Install Atomix</h2><div class="stack">${body}</div></section>`;
+  return html`<${SettingGroup} title="Install Atomix" class="install-card"><${SettingRow} wide><div class="stack">${body}</div><//><//>`;
 }

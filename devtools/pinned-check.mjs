@@ -44,7 +44,7 @@ await at('orbit', [1366, 768], null, async (page) => {
   check('no pins: no More libraries entry', !(await hasMore(page)));
 });
 await at('orbit', [1366, 768], [1, 2], async (page) => {
-  await go(page, '#/settings');
+  await go(page, '#/settings/profile/menu');
   const up = page.locator('.menu-libraries [data-library="2"] button', { hasText: 'Move up' });
   await up.click();
   await page.waitForTimeout(600);

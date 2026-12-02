@@ -725,16 +725,19 @@ export function confirmLabel(title, confirm) {
   return verb;
 }
 
-/** The two buttons of a Confirm. Danger: a solid danger confirm, first focus on Cancel; otherwise the confirm button has it. */
-export function confirmActions(title, { confirm, danger = false } = {}) {
+/**
+ * The two buttons of a Confirm. Danger: a solid danger confirm, first focus on Cancel (`cancel` names it otherwise);
+ * else the confirm button has it.
+ */
+export function confirmActions(title, { confirm, danger = false, cancel = 'Cancel' } = {}) {
   return [
-    { label: 'Cancel', value: 'cancel', autofocus: danger },
+    { label: cancel, value: 'cancel', autofocus: danger },
     { label: confirmLabel(title, confirm), value: 'ok', variant: danger ? 'danger-solid' : 'primary', autofocus: !danger },
   ];
 }
 
-export async function confirmDialog(title, text, { confirm, danger = false } = {}) {
-  const v = await openDialog({ title, body: h('p', {}, text), actions: confirmActions(title, { confirm, danger }) });
+export async function confirmDialog(title, text, { confirm, danger = false, cancel } = {}) {
+  const v = await openDialog({ title, body: text ? h('p', {}, text) : null, actions: confirmActions(title, { confirm, danger, cancel }) });
   return v === 'ok';
 }
 

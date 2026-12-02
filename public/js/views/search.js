@@ -5,7 +5,7 @@ import { Icon, Button, EmptyState, Spinner, couldnt } from '../ui/basics.js';
 import { Grid } from '../ui/cards.js';
 import { api, qs } from '../api.js';
 import { browseTarget, cardItems, announce } from '../components.js';
-import { setTitle, canAdmin, liveAllowed, isOrbit, state as appState } from '../app.js';
+import { setTitle, parseHash, canAdmin, liveAllowed, isOrbit, state as appState } from '../app.js';
 import { orbitLibraryIcon } from '../orbit-rules.js';
 import { search as liveSearch, onTvHere, clockTime, playChannel, channelLabel } from '../live.js';
 import { TrackList } from '../ui/music.js';
@@ -125,7 +125,8 @@ export function Screen({ query }) {
 
   async function run() {
     const q = current.current.trim();
-    history.replaceState(null, '', `#/search${qs({ q })}`);
+    // Only the address of Search itself: a draw that comes after the person has moved on must not take theirs away.
+    if (parseHash().path === '/search') history.replaceState(null, '', `#/search${qs({ q })}`);
     const my = ++token.current;
     setRanQ(q);
     if (orbit && !q) showDiscover();

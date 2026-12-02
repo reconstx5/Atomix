@@ -2,7 +2,7 @@
 // every phase. Each leg is a check of the spec's values; a leg tagged for a later phase fails until that phase has
 // built what it measures, so `--phase N` runs only the legs due by phase N.
 //   BASE=http://localhost:8820 node devtools/polish-host.mjs [leg ...] [--phase N]
-// Legs (phase tag): reflow 0 (S01-06), tokens 1 (S00-07), buttons 2 (S00-08, S00-09), confirm 2 (S00-10), spinners 2
+// Legs (phase tag): reflow 4 (S01-06), rings 4 (the Settings tab bar and rail never clip a focus ring), savebar 4 (S03-06, S03-11), tokens 1 (S00-07), buttons 2 (S00-08, S00-09), confirm 2 (S00-10), spinners 2
 // (S00-11 / S04-03), hover 2 (S00-05, T5: a tap leaves no hover look, in midnight, orbit and arctic). No legs named = all of them; no --phase = every phase.
 // Failures print one line `ID · expected · actual`; passes are quiet except the final summary line. Exit 1 on a
 // failure (2 on a bad command line or BASE).
@@ -10,7 +10,7 @@
 // reaches the server is PATCH /api/me (theme, reduceMotion, textScale); the profile's values are put back at the end.
 // Needs Playwright through NODE_PATH (see devtools/README.md). Never runs against the live server on :8787.
 
-const LEGS = { reflow: 0, tokens: 1, buttons: 2, confirm: 2, spinners: 2, hover: 2 };
+const LEGS = { reflow: 4, rings: 4, savebar: 4, tokens: 1, buttons: 2, confirm: 2, spinners: 2, hover: 2 };
 const argv = process.argv.slice(2);
 let phase = Infinity;
 const named = [];
@@ -35,6 +35,7 @@ if (!process.env.BASE || /:8787(\D|$)/.test(process.env.BASE)) {
 }
 const { open } = await import('./lib.mjs');
 const { BASE, routeSettings, FIXED_NOW } = await import('./settings-fixtures.mjs');
+const { SECTIONS } = await import('../public/js/settings-rules.js');
 
 const legs = (named.length ? named : Object.keys(LEGS)).filter((l) => LEGS[l] <= phase);
 
@@ -89,7 +90,7 @@ async function visit(page, hash) {
   await page.keyboard.press('Escape').catch(() => {}); // end the splash
   await page.waitForFunction(() => !document.querySelector('#splash:not([hidden])') || getComputedStyle(document.querySelector('#splash')).opacity === '0', null, { timeout: 8000 }).catch(() => {});
   await page.waitForFunction(() => { const c = document.querySelector('main')?.firstElementChild; return c && c.getAttribute('role') !== 'status'; }, null, { timeout: 10000 }).catch(() => {});
-  await page.waitForFunction(() => !/Loading stats|Looking for devices…/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(() => !/Loading stats|Looking for devices/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(500);
 }
 
@@ -97,7 +98,7 @@ async function visit(page, hash) {
 const TABS = ['profile', 'profiles', 'dashboard', 'libraries', 'users', 'plugins', 'live', 'activity', 'server'];
 const THEMES = ['orbit', 'arctic', 'arctic-side', 'midnight', 'daylight', 'harbour', 'obsidian'];
 
-// ---------------- reflow (S01-06, phase 0) ----------------
+// ---------------- reflow (S01-06, phase 4): every Settings tab and every section ----------------
 const hereIn = () => {
   const vw = document.documentElement.clientWidth;
   const doc = document.documentElement;
@@ -119,7 +120,7 @@ const hereIn = () => {
       if (!clipped(el)) wide.push(`${label(el)} ${Math.round(r.left)}..${Math.round(r.right)}`);
     }
   }
-  return { sw: doc.scrollWidth, cw: vw, tab: document.querySelector('.settings-tab[aria-current="page"]')?.getAttribute('href')?.split('/').pop() || null, wide: wide.slice(0, 3), nWide: wide.length };
+  return { sw: doc.scrollWidth, cw: vw, hash: location.hash, up: Boolean(document.querySelector('main .settings-content')?.firstElementChild), wide: wide.slice(0, 3), nWide: wide.length };
 };
 
 async function reflow() {
@@ -130,25 +131,158 @@ async function reflow() {
     ['1366×900 at Text size Largest', { width: 1366, height: 900, prefs: { textScale: 1.3 } }],
     ['390×844 at Text size Largest', { width: 390, height: 844, touch: true, prefs: { textScale: 1.3 } }],
   ];
-  for (const [name, cfg] of configs) {
-    const s = await session(cfg);
+  const themes = (process.env.THEMES || 'midnight').split(','); // the frame is the same in every theme; its type is not
+  for (const [name, cfg, theme] of themes.flatMap((t) => configs.map(([n, c]) => [t === 'midnight' ? n : `${n}, ${t}`, c, t]))) {
+    const s = await session({ theme, ...cfg });
     try {
       if (cfg.zoom) {
         const cdp = await s.context.newCDPSession(s.page);
         await cdp.send('Emulation.setDeviceMetricsOverride', { width: 683, height: 450, deviceScaleFactor: 2, mobile: false });
       }
-      for (const tab of TABS) {
-        // Phase 4 (P4-2, the new Settings layout) owns these two. Today: Dashboard table 402px in a 358px panel at 390; Users at Largest/390.
-        if (tab === 'dashboard' || tab === 'users' ? phase < 4 : false) continue;
-        await visit(s.page, `#/settings/${tab}`);
+      // The bare tab (with a rail: a phone's list, else its first section), then each of its sections.
+      for (const at of TABS.flatMap((t) => [t, ...(SECTIONS[t] || []).map((x) => `${t}/${x.id}`)])) {
+        await visit(s.page, `#/settings/${at}`);
         const r = await s.page.evaluate(hereIn);
-        const id = `S01-06 ${tab} @ ${name}`;
-        if (r.tab !== tab) { verify(id, false, `the ${tab} tab shows`, `tab "${r.tab}" shows`); continue; }
+        const id = `S01-06 ${at} @ ${name}`;
+        if (r.hash !== `#/settings/${at}` || !r.up) { verify(id, false, `${at} shows`, `${r.hash} shows`); continue; }
         verify(id, r.sw <= r.cw, `no horizontal scroll (scrollWidth ≤ ${r.cw})`, `scrollWidth ${r.sw}`);
         verify(`${id} (elements)`, r.nWide === 0, 'nothing in main past the viewport', `${r.nWide} past it: ${r.wide.join('; ')}`);
       }
     } finally {
       await s.browser.close();
+    }
+  }
+}
+
+// ---------------- rings (phase 4): the scrolling tab bar and rail keep room for a focused item's ring and halo ----------------
+// The reach: the outline's width and offset, and the halo (a shadow with no blur), of the item focused by keyboard. The
+// room: from the item to the edge the box clips at, on every side it is nearest to (the first and last items).
+const ringsIn = () => {
+  const out = [];
+  for (const [sel, item] of [['.settings-tabs', '.settings-tab'], ['.set-rail', '.set-rail-item']]) {
+    const box = document.querySelector(`main ${sel}`);
+    const items = [...box.querySelectorAll(item)];
+    const clips = getComputedStyle(box).overflowX !== 'visible' || getComputedStyle(box).overflowY !== 'visible';
+    for (const el of [items[0], items.at(-1)]) {
+      el.focus();
+      const cs = getComputedStyle(el);
+      const shadows = cs.boxShadow.replace(/\([^)]*\)/g, '').split(',').map((s) => s.match(/-?[\d.]+px/g)?.map(parseFloat)).filter((s) => s?.length === 4 && !s[2]);
+      const ring = cs.outlineStyle === 'none' ? 0 : parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
+      const reach = Math.max(ring, ...shadows.map((s) => s[3]));
+      const r = el.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const room = Math.min(r.left - b.left, b.right - r.right, r.top - b.top, b.bottom - r.bottom);
+      out.push({ what: `${sel} ${el === items[0] ? 'first' : 'last'}`, visible: el.matches(':focus-visible'), ring, reach, room: clips ? room : Infinity });
+    }
+  }
+  return out;
+};
+async function rings() {
+  for (const [theme, width, height] of [['orbit', 3840, 2160], ['orbit', 2560, 1440], ['orbit', 1917, 992], ['arctic', 1917, 992], ['arctic', 1366, 900], ['midnight', 1366, 900], ['daylight', 1917, 992], ['obsidian', 1917, 992]]) {
+    const s = await session({ theme, width, height });
+    try {
+      await visit(s.page, '#/settings/server/general');
+      await s.page.keyboard.press('Tab'); // the keyboard: focus shows its ring
+      for (const r of await s.page.evaluate(ringsIn)) {
+        const id = `S01 ring ${theme} ${width} ${r.what}`;
+        verify(`${id} (focused)`, r.visible && r.ring > 0, 'a ring', JSON.stringify(r));
+        verify(id, r.room >= r.reach - 0.1, `room for ${r.reach.toFixed(1)}px`, `${r.room.toFixed(1)}px`);
+      }
+    } finally {
+      await s.browser.close();
+    }
+  }
+}
+
+// ---------------- savebar (S03-06, S03-11, phase 4) ----------------
+// The save bar coming moves nothing (every layout shift counts, as in the probe), and at the end of the page it covers no
+// row and lies over neither the dock, the mini player nor the cast pill (drawn empty here), whichever of them show.
+async function savebar() {
+  const configs = [
+    ['1366×900', { width: 1366, height: 900 }],
+    ['1366×900 at Text size Largest', { width: 1366, height: 900, prefs: { textScale: 1.3 } }],
+    ['1366×600', { width: 1366, height: 600 }],
+    ['390×844 (phone)', { width: 390, height: 844, touch: true }],
+    ['390×844 at Text size Largest', { width: 390, height: 844, touch: true, prefs: { textScale: 1.3 } }],
+    ['1917×992 (TV)', { width: 1917, height: 992 }],
+  ];
+  for (const theme of (process.env.THEMES || 'midnight,orbit').split(',')) {
+    for (const [name, cfg] of configs) {
+      const s = await session({ theme, ...cfg });
+      try {
+        await s.context.addInitScript(() => {
+          window.__shifts = [];
+          new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__shifts.push({ t: e.startTime, v: e.value, by: e.sources?.map((x) => x.node?.className || x.node?.nodeName).join(',') }); }).observe({ type: 'layout-shift', buffered: true });
+        });
+        // The longest sentence (three sections; then its own words, every field of them changed): nothing moves, the bar is no higher.
+        {
+          const at = `the longest sentence @ ${name}, ${theme}`;
+          await visit(s.page, '#/settings/server/playback');
+          const room = () => s.page.evaluate(() => document.querySelector('.save-room').getBoundingClientRect().height);
+          const h0 = await room();
+          const seen = [];
+          for (const id of ['playback', 'tasks', 'extras']) {
+            await s.page.evaluate((id) => { location.hash = `/settings/server/${id}`; }, id);
+            await s.page.waitForTimeout(500);
+            const t = await s.page.evaluate(() => performance.now());
+            const first = s.page.locator('.server-rows input').first();
+            if ((await first.getAttribute('type')) === 'checkbox') await first.evaluate((e) => e.click());
+            else await first.fill('61');
+            await s.page.waitForTimeout(400);
+            seen.push([await room(), await s.page.evaluate((t) => window.__shifts.filter((x) => x.t >= t), t)]);
+          }
+          const said = await s.page.locator('.save-text').innerText();
+          verify(`S03-11 ${at}`, said === 'You changed 3 settings in Playback and transcoding, Background tasks and Online extras.' && seen.every(([h, sh]) => Math.abs(h - h0) < 0.6 && !sh.length), `${h0} high, shift 0`, `"${said}" ${JSON.stringify(seen)}`);
+          const full = await s.page.evaluate(() => {
+            const p = document.querySelector('.save-text');
+            p.firstElementChild.textContent = p.dataset.longest;
+            return document.querySelector('.save-room').getBoundingClientRect().height;
+          });
+          verify(`S03-11 ${at} (every field)`, Math.abs(full - h0) < 0.6, `${h0} high`, String(full));
+        }
+        for (const id of ['general', 'metadata', 'playback', 'casting', 'tasks', 'extras', 'signin', 'downloads']) {
+          const at = `${id} @ ${name}, ${theme}`;
+          await visit(s.page, `#/settings/server/${id}`);
+          const before = await s.page.evaluate(() => [document.querySelector('.server-form').getBoundingClientRect().height, performance.now()]);
+          const first = s.page.locator('.server-rows').locator('input').first();
+          if ((await first.getAttribute('type')) === 'checkbox') await first.evaluate((e) => e.click());
+          else {
+            await first.focus();
+            await s.page.keyboard.press('End');
+            await s.page.keyboard.press((await first.getAttribute('type')) === 'number' ? '1' : 'x');
+          }
+          await s.page.waitForTimeout(500);
+          const after = await s.page.evaluate((t) => ({ on: Boolean(document.querySelector('.save-bar')), h: document.querySelector('.server-form').getBoundingClientRect().height, shifts: window.__shifts.filter((x) => x.t >= t) }), before[1]);
+          verify(`S03-11 ${at} (the bar shows)`, after.on, 'a bar', 'none');
+          verify(`S03-11 ${at}`, !after.shifts.length && Math.abs(after.h - before[0]) < 0.6, 'layout shift 0, the same height', `${JSON.stringify(after.shifts)} ${before[0]} -> ${after.h}`);
+          for (const cls of ['', 'has-mini', 'has-cast', 'has-mini has-cast']) {
+            const r = await s.page.evaluate(async (cls) => {
+              document.documentElement.classList.remove('has-mini', 'has-cast');
+              const on = cls.split(' ').filter(Boolean);
+              document.documentElement.classList.add(...on);
+              const [mini, pill] = [document.querySelector('.mini'), document.querySelector('.cast-pill')];
+              if (mini) mini.hidden = !on.includes('has-mini');
+              if (pill) { pill.hidden = !on.includes('has-cast'); pill.style.minHeight = '60px'; pill.style.minWidth = '120px'; }
+              for (const el of [document.querySelector('main'), document.scrollingElement]) el.scrollTo({ top: 1e6, behavior: 'instant' });
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const bar = document.querySelector('.save-bar').getBoundingClientRect();
+              const rows = document.querySelector('.server-rows').getBoundingClientRect();
+              const over = (el) => { if (!el || !el.checkVisibility()) return null; const b = el.getBoundingClientRect(); return b.height && b.left < bar.right && b.right > bar.left && b.top < bar.bottom - 0.5 && b.bottom > bar.top + 0.5 ? `${el.className} ${Math.round(b.top)}..${Math.round(b.bottom)} bar ${Math.round(bar.top)}..${Math.round(bar.bottom)}` : null; };
+              const atEnd = { rows: rows.bottom, bar: bar.top, over: [mini, pill, document.querySelector('#nav .nav-links'), document.querySelector('.orbit-menu')].map(over).filter(Boolean) };
+              for (const el of [document.querySelector('main'), document.scrollingElement]) el.scrollTo({ top: 0, behavior: 'instant' });
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const b = document.querySelector('.save-bar').getBoundingClientRect();
+              const over2 = [mini, pill, document.querySelector('#nav .nav-links'), document.querySelector('.orbit-menu')].filter((el) => el && el.checkVisibility()).map((el) => [el.className, el.getBoundingClientRect()]).filter(([, x]) => x.height && x.left < b.right && x.right > b.left && x.top < b.bottom - 0.5 && x.bottom > b.top + 0.5).map(([c, x]) => `${c} ${Math.round(x.top)}..${Math.round(x.bottom)} bar ${Math.round(b.top)}..${Math.round(b.bottom)}`);
+              document.documentElement.classList.remove('has-mini', 'has-cast');
+              return { ...atEnd, over2 };
+            }, cls);
+            verify(`S03-06 ${at} ${cls}`, r.rows <= r.bar + 0.5, `the last row above the bar (${Math.round(r.bar)})`, `its bottom at ${Math.round(r.rows)}`);
+            verify(`S03-06 ${at} ${cls} (under nothing)`, !r.over.length && !r.over2.length, 'nothing over the bar', [...r.over, ...r.over2].join('; '));
+          }
+        }
+      } finally {
+        await s.browser.close();
+      }
     }
   }
 }
@@ -199,7 +333,7 @@ async function tokens() {
 }
 
 // ---------------- buttons (S00-08, S00-09, phase 2) ----------------
-const BUTTON_PAGES = [...TABS.map((t) => `#/settings/${t}`), '#/', '#/item/1', '#/lists', '#/live/recordings'];
+const BUTTON_PAGES = [...TABS.flatMap((t) => (SECTIONS[t] ? SECTIONS[t].map((s) => `#/settings/${t}/${s.id}`) : [`#/settings/${t}`])), '#/', '#/item/1', '#/lists', '#/live/recordings'];
 /** In the page: heights of every visible .btn by size class. */
 const heightsOf = () => {
   const out = { lg: [], md: [], sm: [] };
@@ -408,7 +542,7 @@ async function confirm() {
   const s = await session({});
   try {
     // The real callers on the Settings tabs: click a row's danger action and read the dialog it opens.
-    for (const tab of ['profiles', 'users', 'libraries', 'server']) {
+    for (const tab of ['profiles', 'users', 'libraries', 'server/home']) {
       await visit(s.page, `#/settings/${tab}`);
       const opened = await s.page.evaluate(() => {
         const b = [...document.querySelectorAll('main .btn-danger')].find((x) => x.getBoundingClientRect().width > 1 && !x.disabled);
@@ -503,7 +637,7 @@ async function spinners() {
 const LOOK = ['backgroundColor', 'color', 'transform', 'boxShadow', 'textDecorationLine', 'borderTopColor', 'opacity', 'backdropFilter', 'filter'];
 async function hover() {
   const cases = [
-    { name: 'button', hash: '#/settings/profile', sel: 'main .btn', parts: [] },
+    { name: 'button', hash: '#/settings/profile/appearance', sel: 'main .btn', parts: [] },
     { name: 'card', hash: '#/', sel: 'main .card', parts: ['.card-art', '.card-play', '.card-title'] },
     { name: 'Settings tab', hash: '#/settings/profile', sel: '.settings-tab:not([aria-current="page"])', parts: [] },
   ];
@@ -552,7 +686,7 @@ async function tapCase(s, c, theme) {
 }
 
 // ---------------- run ----------------
-const RUN = { reflow, tokens, buttons, confirm, spinners, hover };
+const RUN = { reflow, rings, savebar, tokens, buttons, confirm, spinners, hover };
 let crashed = null;
 try {
   await savePrefs();

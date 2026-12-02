@@ -105,7 +105,7 @@ function Sections({ data: { d, tasks, live }, refresh, later }) {
     </div>`,
     html`<${Panel} key="playing" title="Now playing">
       ${d.sessions.length
-        ? html`<table class="table">
+        ? html`<div class="table-wrap"><table class="table">
             <thead><tr>${['Who', 'What', 'Mode', 'Position', ''].map((c) => html`<th scope="col">${c}</th>`)}</tr></thead>
             <tbody>
               ${d.sessions.map(
@@ -118,17 +118,17 @@ function Sections({ data: { d, tasks, live }, refresh, later }) {
                 </tr>`,
               )}
             </tbody>
-          </table>`
+          </table></div>`
         : html`<${EmptyState} title="Nobody is watching right now" icon="play" level=${3} />`}
     <//>`,
     d.tuners?.length
       ? html`<${Panel} key="tuners" title="Tuners in use">
-          <table class="table">
+          <div class="table-wrap"><table class="table">
             <thead><tr>${['Channel', 'Watching', 'Recording'].map((c) => html`<th scope="col">${c}</th>`)}</tr></thead>
             <tbody>
               ${d.tuners.map((x) => html`<tr><td>${x.channel}</td><td>${x.viewers.length ? x.viewers.join(', ') : '—'}</td><td>${x.recording ? `Recording ${x.recording}` : '—'}</td></tr>`)}
             </tbody>
-          </table>
+          </table></div>
         <//>`
       : null,
     d.downloadsPreparing ? html`<${Panel} key="downloads" title="Downloads"><p>${`Preparing downloads: ${d.downloadsPreparing}`}</p><//>` : null,
@@ -149,7 +149,7 @@ function Sections({ data: { d, tasks, live }, refresh, later }) {
         <${Button} label="Refresh all metadata" icon="sparkle" variant="ghost" onClick=${refreshMetadata} />
       </div>
       ${!d.tmdbConfigured
-        ? html`<p class="notice"><${Icon} name="info" />${' No TMDB API key yet — posters and descriptions will be limited. '}<a href="#/settings/server">Add one in Server settings.</a></p>`
+        ? html`<p class="notice"><${Icon} name="info" />${' No TMDB API key yet — posters and descriptions will be limited. '}<a href="#/settings/server/metadata">Add one in Server settings.</a></p>`
         : null}
     <//>`,
     html`<${BackgroundTasks} key="tasks" t=${tasks} refresh=${refresh} />`,

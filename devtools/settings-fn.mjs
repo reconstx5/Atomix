@@ -1,8 +1,9 @@
 // Settings' behaviour on the made-up Settings data (settings-fixtures.mjs), through what a person can reach (roles,
 // labels, text, the address and the requests the page makes), never the screen's own parts, so the same checks could
 // run on the page before the move to Preact and on the Preact page. Prints PASS/FAIL lines and ALL PASS; exit 1 on a
-// FAIL. Desktop (1366×900) on Midnight and Orbit; the `phone` leg on Orbit at 390×844.
-//   BASE=http://localhost:8800 node devtools/settings-fn.mjs [tabs appearance menu profile household libraries users plugins server live dashboard activity fail leaks phone]
+// FAIL. Desktop (1366×900) on Midnight and Orbit; the `phone` leg on Orbit at 390×844; the `rail` leg
+// at TV and phone size too (its remote checks, and one on Arctic Side for a side menu).
+//   BASE=http://localhost:8800 node devtools/settings-fn.mjs [tabs address rail appearance menu profile household libraries users plugins server savebar live dashboard activity fail leaks phone]
 // THEMES=midnight narrows the desktop legs. RECORD=1 writes fixtures/settings-server-payload.json from the page (the
 // Server tab's untouched save) instead of comparing with it.
 // Checks named "(new)" describe what the Preact page does that the page before it did not (a failed load shown inside
@@ -17,10 +18,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { open, check, failed } from './lib.mjs';
 import { BASE, guardBase, routeSettings, FIXED_NOW } from './settings-fixtures.mjs';
 import { movePinned } from '../public/js/appearance-rules.js';
-import { ACCENT_SWATCHES } from '../public/js/tint.js';
+import { ACCENT_SWATCHES, clampAccent, onAccent } from '../public/js/tint.js';
+import { SECTIONS } from '../public/js/settings-rules.js';
 
 guardBase();
-const ALL = ['tabs', 'appearance', 'menu', 'profile', 'household', 'libraries', 'users', 'plugins', 'server', 'live', 'dashboard', 'activity', 'fail', 'leaks', 'phone'];
+const ALL = ['tabs', 'address', 'rail', 'appearance', 'menu', 'profile', 'household', 'libraries', 'users', 'plugins', 'server', 'savebar', 'live', 'dashboard', 'activity', 'fail', 'leaks', 'phone'];
 const LEGS = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 const THEMES = (process.env.THEMES || 'midnight,orbit').split(',');
 const PAYLOAD = new URL('./fixtures/settings-server-payload.json', import.meta.url);
@@ -30,7 +32,7 @@ const started = Date.now();
 const PEOPLE = { admin: { user: 'dallas' }, viewer: { user: 'guest', profile: 'guest' }, kids: { user: 'guest', profile: 'Kids' } };
 // Every pref a leg may change, put back afterwards.
 const PREFS = ['theme', 'reduceMotion', 'accent', 'glass', 'reduceEffects', 'oled', 'contrast', 'textScale', 'cardPreviews', 'pinnedLibraries', 'quality', 'subtitleSize', 'subtitleLanguage', 'audioLanguage', 'autoplayNext', 'skipIntros', 'levelVolume', 'spokenBack', 'spokenForward'];
-const TAB_IDS = { Profile: 'profile', Household: 'profiles', Dashboard: 'dashboard', Libraries: 'libraries', Users: 'users', Plugins: 'plugins', 'Live TV': 'live', Activity: 'activity', Server: 'server' };
+const TAB_IDS = { Profile: 'profile', Household: 'profiles', Dashboard: 'dashboard', Libraries: 'libraries', Users: 'users', Plugins: 'plugins', 'Live TV': 'live', Activity: 'activity', Settings: 'server' };
 const ADMIN_TABS = Object.keys(TAB_IDS);
 // Browser noise for an answer the check made fail on purpose (not the page's own logging).
 const NETWORK_NOISE = /Failed to load resource/;
@@ -78,7 +80,7 @@ function instrument({ gateId, gateNow, timers }) {
     return ci.call(window, id);
   };
   // Settings' own code: views/settings*.js and the form pieces it is built from.
-  const settings = (s) => /\/js\/(views\/settings[\w-]*|ui\/forms|settings-rules)\.js/.test(s);
+  const settings = (s) => /\/js\/(views\/settings[\w-]*|ui\/forms|settings-rules|field-store)\.js/.test(s);
   window.__timers = () => {
     const all = [...pending.values()];
     return {
@@ -196,7 +198,7 @@ async function settle(page, quiet = 300, max = 8000) {
     await sleep(50);
     if (page.__inflight.size) last = Date.now();
   }
-  await page.waitForFunction(() => !/Loading stats|Looking for devices…/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(() => !/Loading stats|Looking for devices/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 4000 }).catch(() => {});
   await sleep(100);
 }
 /** Mark what main shows now, so pageChanged() can tell when the router has put up the next page. */
@@ -217,6 +219,14 @@ async function hashTo(page, hash, { wait = true } = {}) {
   await page.evaluate((h) => { location.hash = h; }, hash.replace(/^#/, ''));
   if (!wait) return;
   await pageChanged(page);
+  await settle(page);
+}
+/** Go to a section of the tab that is up (its address, as its link in the rail does) and wait until it shows. */
+async function section(page, tab, id) {
+  const hash = `#/settings/${tab}/${id}`;
+  const name = SECTIONS[tab].find((s) => s.id === id).name;
+  await page.evaluate((h) => { location.hash = h; }, hash.slice(1));
+  await until(page, (name) => [...document.querySelectorAll('main h2')].some((h) => h.checkVisibility() && h.textContent.trim() === name), name);
   await settle(page);
 }
 const until = (page, fn, arg, timeout = 5000) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false);
@@ -241,8 +251,8 @@ async function press(loc, key = 'Enter') {
   await loc.focus();
   await loc.page().keyboard.press(key);
 }
-/** The panel (a section with this level-2 heading). */
-const panel = (page, name) => page.locator('main section').filter({ has: page.getByRole('heading', { name, exact: typeof name === 'string', level: 2 }) }).last();
+/** The panel: the innermost section with this heading (a card's own, or its section's when it is alone there). */
+const panel = (page, name) => page.locator('main section').filter({ has: page.getByRole('heading', { name, exact: typeof name === 'string' }) }).last();
 /** A row's action: the labelled button ("Delete Kids") on a wide layout, else from the row's "More options for …" sheet. */
 async function rowAct(page, name, label) {
   const wide = page.getByRole('button', { name: `${label} ${name}`, exact: true });
@@ -332,8 +342,24 @@ for (const theme of desktop('tabs')) {
       await hashTo(page, `#/settings/${TAB_IDS[label]}`);
       const title = await page.title();
       const current = await tabBar(page).locator('[aria-current="page"]').allInnerTexts();
-      ok(`${label}: the title starts with "${label}" and only its tab is aria-current="page"`, title.startsWith(`${label} · `) && current.length === 1 && current[0].trim() === label, `${title} | ${current.join(', ')}`);
+      const want = { Profile: 'Appearance · Profile', Settings: 'General · Server settings' }[label] || label; // a tab with a rail: its first section
+      ok(`${label}: the title starts with "${want}" and only its tab is aria-current="page"`, title.startsWith(`${want} · `) && current.length === 1 && current[0].trim() === label, `${title} | ${current.join(', ')}`);
     }
+    // S01-01: the two groups, by name and by what each holds; the Server tab's own name.
+    const groups = () => tabBar(page).getByRole('group').evaluateAll((list) => list.map((g) => [document.getElementById(g.getAttribute('aria-labelledby'))?.checkVisibility() && document.getElementById(g.getAttribute('aria-labelledby')).textContent, [...g.querySelectorAll('a')].map((a) => a.textContent.trim())]));
+    const held = await groups();
+    ok('two groups, their names showing: You (Profile, Household) and Server (the other 7)', isDeepStrictEqual(held, [['You', ADMIN_TABS.slice(0, 2)], ['Server', ADMIN_TABS.slice(2)]]), JSON.stringify(held));
+    ok('the last tab says "Settings" and is named "Server settings"', (await tabBar(page).getByRole('link', { name: 'Server settings', exact: true }).innerText()).trim() === 'Settings' && (await tabBar(page).getByRole('link', { name: 'Settings', exact: true }).count()) === 0);
+    const bar = await page.evaluate(() => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const tabs = [...document.querySelectorAll('main nav[aria-label="Settings sections"] a')].map((a) => a.getBoundingClientRect());
+      const cur = document.querySelector('main nav[aria-label="Settings sections"] [aria-current="page"]');
+      return { tops: new Set(tabs.map((r) => Math.round(r.top))).size, under: box('main h1').bottom <= tabs[0].top, over: tabs[0].bottom <= box('main nav[aria-label="Server settings"]').top + 1, line: getComputedStyle(cur, '::after').borderBottom, accent: (() => { const p = document.createElement('i'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })() };
+    });
+    ok('the tab bar is one row between the heading and the rail, the current tab underlined 3 px in the accent', bar.tops === 1 && bar.under && bar.over && bar.line === `3px solid ${bar.accent}`, JSON.stringify(bar));
+    await page.evaluate(async () => { const app = await import('/js/app.js'); app.state.live = { ...app.state.live, enabled: false }; app.refreshView(); });
+    await until(page, () => document.querySelectorAll('main nav[aria-label="Settings sections"] a').length === 8);
+    ok('with Live TV off: 8 tabs, no Live TV', isDeepStrictEqual((await groups()).flatMap((g) => g[1]), ADMIN_TABS.filter((t) => t !== 'Live TV')), JSON.stringify(await groups()));
   });
   for (const who of ['viewer', 'kids']) {
     await leg(`tabs: ${who}`, theme, { who }, async (s, ok) => {
@@ -342,12 +368,15 @@ for (const theme of desktop('tabs')) {
       ok('the heading is "Profile"', (await page.locator('main h1').innerText()).trim() === 'Profile');
       if (who === 'viewer') {
         const names = await tabBar(page).getByRole('link').allInnerTexts();
-        ok('2 tabs: Profile, Household', names.map((n) => n.trim()).join() === 'Profile,Household', names.join(', '));
+        ok('2 tabs: Profile, Household, with no group label', names.map((n) => n.trim()).join() === 'Profile,Household' && (await tabBar(page).getByRole('group').count()) === 0 && (await tabBar(page).innerText()).replace(/\s+/g, ' ').trim() === 'Profile Household', names.join(', '));
       } else {
         ok('no tab bar', (await tabBar(page).count()) === 0);
+        await section(page, 'profile', 'account').catch(() => {});
+        ok('its Account section is called "Profile"', (await page.locator('main h2').allInnerTexts()).join() === 'Profile' && (await page.title()).startsWith('Profile · Profile · '), await page.title());
         ok('the Profile card says "Kids profile"', await panel(page, 'Profile').getByText('Kids profile', { exact: true }).isVisible().catch(() => false));
       }
-      ok('the title starts with "Profile"', (await page.title()).startsWith('Profile · '), await page.title());
+      await load(page, '#/settings');
+      ok('the title starts with "Appearance · Profile"', (await page.title()).startsWith('Appearance · Profile · '), await page.title());
       for (const tab of ['server', 'users', 'dashboard']) {
         const n = s.requests.length;
         await load(page, `#/settings/${tab}`);
@@ -360,12 +389,877 @@ for (const theme of desktop('tabs')) {
   }
 }
 
+// ---------------- address (S01-02, S01-03, S01-12): every row of the Address table, Back and reload, the in-place switch ----------------
+/** What the page shows of the address: the hash, the title, the section's visible heading(s), the rail's current item. */
+const placeNow = (page) => page.evaluate(() => {
+  const shown = (el) => el.checkVisibility() && !el.closest('.visually-hidden');
+  const text = (sel) => [...document.querySelectorAll(sel)].filter(shown).map((e) => e.textContent.trim());
+  return { hash: location.hash, title: document.title, h1: text('main h1'), h2: text('main h2'), rail: text('main nav a[href^="#/settings/"][href*="/"][data-section]').length, current: [...document.querySelectorAll('main a[data-section][aria-current="page"]')].map((a) => a.dataset.section), back: text('main a').find((t) => t.startsWith('‹')) || null };
+});
+/** Mark the tab's own element (what a remount would replace) and count API requests from here; the function returned tells. */
+async function watchTab(s, page) {
+  await page.evaluate(() => { document.querySelector('main section[aria-labelledby]').__mark = true; document.querySelector('main section[aria-labelledby] h2').__mark = true; });
+  const n = s.requests.length;
+  return async () => ({ kept: await page.evaluate(() => Boolean(document.querySelector('main section[aria-labelledby]')?.__mark && document.querySelector('main section[aria-labelledby] h2')?.__mark)), asked: s.requests.slice(n).filter((r) => r.path !== '/api/cast/sessions/current').map((r) => `${r.method} ${r.path}`) }); // the app's own 5 s poll aside
+}
+for (const theme of desktop('address')) {
+  await leg('address: desktop', theme, {}, async (s, ok) => {
+    const { page } = s;
+    const lands = async (from, want, what) => {
+      await load(page, from);
+      await sleep(200);
+      const p = await placeNow(page);
+      ok(`${from}: ${what}`, Object.entries(want).every(([k, v]) => isDeepStrictEqual(p[k], v)) , JSON.stringify(p));
+      return p;
+    };
+    await lands('#/settings', { hash: '#/settings', h2: ['Appearance'], current: ['appearance'], rail: 9 }, 'the first tab, its first section');
+    await lands('#/settings/profile', { hash: '#/settings/profile', h2: ['Appearance'], current: ['appearance'] }, 'Appearance, the address as typed');
+    await lands('#/settings/server', { hash: '#/settings/server', h2: ['General'], current: ['general'], rail: 11 }, 'General, the address as typed');
+    await lands('#/settings/profile/nope', { hash: '#/settings/profile', h2: ['Appearance'] }, 'an unknown section goes to the tab');
+    await lands('#/settings/server/appearance', { hash: '#/settings/server', h2: ['General'] }, "another tab's section goes to the tab");
+    await lands('#/settings/users/general', { hash: '#/settings/users', rail: 0, current: [] }, 'a section on a tab without a rail goes to the tab');
+    await lands('#/settings/nothing/appearance', { hash: '#/settings', h2: ['Appearance'] }, 'an unknown tab goes to #/settings');
+    for (const tab of ['profile', 'server']) {
+      for (const x of SECTIONS[tab]) {
+        const p = await lands(`#/settings/${tab}/${x.id}`, { hash: `#/settings/${tab}/${x.id}`, h2: [x.name], current: [x.id], back: null }, `"${x.name}", one heading, its rail item current`);
+        const title = `${x.name} · ${tab === 'server' ? 'Server settings' : 'Profile'} · `;
+        ok(`${tab}/${x.id}: the title starts "${title}"`, p.title.startsWith(title), p.title);
+      }
+    }
+    // In place: from the rail, by the address, Back, and a reload. Sections whose cards ask nothing of their own.
+    for (const [tab, a, b] of [['profile', 'appearance', 'playback'], ['server', 'general', 'downloads']]) {
+      const name = (id) => SECTIONS[tab].find((x) => x.id === id).name;
+      await load(page, `#/settings/${tab}/${a}`);
+      const seen = await watchTab(s, page);
+      const link = page.locator(`main a[data-section="${b}"]`);
+      // Scrolled down first (or the checks below say nothing): the switch brings the section's top back. On a low window,
+      // where General too is longer than the screen by enough.
+      await page.setViewportSize({ width: 1366, height: 500 });
+      await page.mouse.move(900, 400);
+      await page.mouse.wheel(0, 2000);
+      await sleep(150);
+      const gone = await page.evaluate(() => Math.round(document.querySelector('main h2').getBoundingClientRect().top));
+      await link.evaluate((a) => a.focus({ preventScroll: true }));
+      ok(`${tab}: scrolled: the section's top is off screen before the switch`, gone < 0 && await page.evaluate(() => document.querySelector('main h2').getBoundingClientRect().top < 0), `${gone}`);
+      await page.keyboard.press('Enter');
+      await until(page, (t) => document.querySelector('main h2').textContent === t, name(b));
+      let r = await seen();
+      ok(`${tab}: ${name(a)} → ${name(b)} in place: 0 requests, the tab still mounted`, r.kept && !r.asked.length, JSON.stringify(r));
+      ok(`${tab}: focus stays on the rail item`, await isFocused(link), await focusText(page));
+      const top = await page.evaluate(() => Math.round(document.querySelector('main h2').getBoundingClientRect().top));
+      ok(`${tab}: the section's top is on screen`, top >= 0 && top < 400, `${top}`);
+      await page.setViewportSize({ width: 1366, height: 900 });
+      ok(`${tab}: the title follows`, (await page.title()).startsWith(`${name(b)} · `), await page.title());
+      ok(`${tab}: read out to a screen reader`, await until(page, (t) => [...document.querySelectorAll('[aria-live]')].some((e) => e.textContent.includes(t)), name(b), 2000));
+      await page.goBack();
+      ok(`${tab}: Back returns to ${name(a)}`, await until(page, (t) => document.querySelector('main h2').textContent === t, name(a)) && (await hashNow(page)) === `#/settings/${tab}/${a}`);
+      r = await seen();
+      ok(`${tab}: … in place, focus not lost to the page`, r.kept && !r.asked.length && await page.evaluate(() => document.activeElement !== document.body), JSON.stringify(r));
+      await page.goForward();
+      await until(page, (t) => document.querySelector('main h2').textContent === t, name(b));
+      await page.reload();
+      await until(page, (t) => document.querySelector('main h2')?.textContent === t, name(b), 10000);
+      ok(`${tab}: a reload returns to ${name(b)}`, (await placeNow(page)).h2.join() === name(b));
+      await settle(page);
+      // Focus inside the section that goes: to the rail's current item.
+      await section(page, tab, a);
+      await page.locator('main section[aria-labelledby] :is(input, button):visible').first().focus();
+      await page.goBack();
+      await until(page, (t) => document.querySelector('main h2').textContent === t, name(b));
+      ok(`${tab}: a focus in the section that went goes to the current rail item`, await isFocused(page.locator(`main a[data-section="${b}"]`)), await focusText(page));
+    }
+    // Typed values in Server survive a switch and are saved; an unknown section typed on the open tab goes back to it, in place.
+    await load(page, '#/settings/server/general');
+    await page.getByLabel('Server name', { exact: true }).fill('Kept across');
+    const seen = await watchTab(s, page);
+    await section(page, 'server', 'downloads');
+    await page.evaluate(() => { location.hash = '/settings/server/nope'; });
+    await until(page, () => location.hash === '#/settings/server' && document.querySelector('main h2').textContent === 'General');
+    const r = await seen();
+    ok('server: an unknown section typed on the open tab goes to #/settings/server in place, the name typed kept', (await hashNow(page)) === '#/settings/server' && r.kept && !r.asked.length && (await page.getByLabel('Server name', { exact: true }).inputValue()) === 'Kept across', JSON.stringify(r));
+    // A save refused for a field in a section that isn't on the page: that section opens and the field has the focus.
+    const rescan = page.getByLabel('Rescan every (minutes)', { exact: true });
+    const saveChanges = page.getByRole('button', { name: 'Save changes', exact: true });
+    await section(page, 'server', 'tasks');
+    await rescan.fill('99999');
+    await section(page, 'server', 'downloads');
+    await saveChanges.click();
+    ok('server: a refused save opens the section of the field it is about', await until(page, () => document.querySelector('main h2').textContent === 'Background tasks' && document.activeElement?.type === 'number') && !sentOf(page, 'PUT', /settings$/).length, await focusText(page));
+    // Two fields refused: Background tasks' first. It shows: the browser points at it, and the page stays. Not: it opens.
+    await section(page, 'server', 'downloads');
+    await page.locator('input[name="downloadDeviceGb"]').fill('9999');
+    await section(page, 'server', 'tasks');
+    const focusedLabel = () => page.evaluate(() => document.activeElement?.labels?.[0]?.textContent.trim() || document.activeElement?.tagName);
+    await saveChanges.focus();
+    await page.keyboard.press('Enter');
+    await sleep(400);
+    ok('server: Background tasks showing, its field and a Downloads field both refused: it stays, its field focused', (await hashNow(page)) === '#/settings/server/tasks' && (await focusedLabel()) === 'Rescan every (minutes)' && !sentOf(page, 'PUT', /settings$/).length, `${await hashNow(page)} ${await focusedLabel()}`);
+    await section(page, 'server', 'downloads');
+    await saveChanges.focus();
+    await page.keyboard.press('Enter');
+    ok('… Downloads showing: Background tasks opens (its field comes first), that field focused', await until(page, () => document.querySelector('main h2').textContent === 'Background tasks' && document.activeElement?.labels?.[0]?.textContent.trim() === 'Rescan every (minutes)') && !sentOf(page, 'PUT', /settings$/).length, `${await hashNow(page)} ${await focusedLabel()}`);
+    await rescan.fill('60');
+    await saveChanges.focus();
+    await page.keyboard.press('Enter');
+    ok('… the first put right: the next save opens Downloads for the second', await until(page, () => document.querySelector('main h2').textContent === 'Downloads' && document.activeElement?.name === 'downloadDeviceGb') && !sentOf(page, 'PUT', /settings$/).length, `${await hashNow(page)} ${await focusedLabel()}`);
+    ok('… and the browser says why', await page.locator('input[name="downloadDeviceGb"]').evaluate((e) => !e.validity.valid && e.validationMessage.length > 0));
+    // A number the browser can't read, its section left: refused, the field asked for.
+    await page.locator('input[name="downloadDeviceGb"]').fill('16');
+    await section(page, 'server', 'tasks');
+    await rescan.focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('1e');
+    await section(page, 'server', 'general');
+    await saveChanges.click();
+    ok('server: a number that is no number, in a section not on the page: refused, its section open, its field focused', await until(page, () => document.querySelector('main h2').textContent === 'Background tasks' && document.activeElement?.labels?.[0]?.textContent.trim() === 'Rescan every (minutes)' && !document.activeElement.validity.valid) && !sentOf(page, 'PUT', /settings$/).length, `${await hashNow(page)} ${await focusedLabel()}`);
+    // A change of section while the tab is still loading.
+    await load(page, '#/settings/profile');
+    const offSlow = await override(page, '/api/admin/settings', async (route) => { await sleep(700); return route.fallback(); });
+    await page.evaluate(() => { location.hash = '/settings/server'; });
+    await sleep(200);
+    await page.evaluate(() => { location.hash = '/settings/server/downloads'; });
+    ok('a section chosen while the tab is loading is what shows', await until(page, () => document.querySelector('main section[aria-labelledby] h2')?.textContent === 'Downloads', null, 6000));
+    await offSlow();
+    await settle(page);
+    // refreshView on a section: a full load, the section kept.
+    const again = await watchTab(s, page);
+    await page.evaluate(async () => (await import('/js/app.js')).refreshView());
+    await settle(page);
+    const r2 = await again();
+    ok('refreshView() on a section loads the page again, on that section', !r2.kept && r2.asked.includes('GET /api/admin/settings') && (await placeNow(page)).h2.join() === 'Downloads', JSON.stringify(r2));
+    // Last.fm's redirect names the tab only: the section that says how it went.
+    await load(page, '#/settings/profile?lastfm=failed');
+    ok("#/settings/profile?lastfm=failed opens Apps and scrobbling and says so", (await placeNow(page)).h2.join() === 'Apps and scrobbling' && await toastSince(page, 0, "Last.fm didn't connect. Try again."), JSON.stringify(await placeNow(page)));
+    ok('… the address is then the section\'s own', (await hashNow(page)) === '#/settings/profile/apps', await hashNow(page));
+    const said = await toastCount(page);
+    const fm = await watchTab(s, page);
+    await press(page.locator('main a[data-section="apps"]')); // the same item: no change of address
+    await sleep(300);
+    const same = await fm();
+    await section(page, 'profile', 'playback');
+    await page.goBack();
+    await until(page, () => document.querySelector('main h2').textContent === 'Apps and scrobbling');
+    await settle(page);
+    ok('… the same item pressed, and Back to it, say nothing again; the tab stays mounted', same.kept && !same.asked.length && (await fm()).kept && (await toastCount(page)) === said && (await hashNow(page)) === '#/settings/profile/apps', `${JSON.stringify(same)} ${await hashNow(page)} ${(await toastCount(page)) - said} more`);
+    // A section whose cards load for themselves keeps the tab mounted too (only its own requests are made).
+    await load(page, '#/settings/profile/appearance');
+    const own = await watchTab(s, page);
+    await section(page, 'profile', 'stats');
+    await section(page, 'profile', 'home');
+    await section(page, 'profile', 'stats');
+    const loads = await own();
+    ok('profile: Stats and Home screen, which load themselves: the tab stays mounted, and only they ask', loads.kept && loads.asked.length > 0 && loads.asked.every((x) => /^GET \/api\/(me\/stats|home\/layout)/.test(x)), JSON.stringify(loads));
+    // Across 860px and back: nothing breaks, what is typed stays.
+    await load(page, '#/settings/server');
+    await page.getByLabel('Server name', { exact: true }).fill('Resized');
+    const sized = await watchTab(s, page);
+    await page.setViewportSize({ width: 600, height: 900 });
+    await sleep(300);
+    const small = await placeNow(page);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await sleep(300);
+    const wide = await placeNow(page);
+    const r3 = await sized();
+    ok('across 860px: the list, then General again, the tab mounted, the name typed kept, focus not lost', !small.h2.length && small.title.startsWith('Server settings · ') && wide.h2.join() === 'General' && wide.title.startsWith('General · Server settings · ') && r3.kept && (await page.getByLabel('Server name', { exact: true }).inputValue()) === 'Resized' && await page.evaluate(() => document.activeElement !== document.body), `${JSON.stringify(small)} ${JSON.stringify(wide)}`);
+  });
+  await leg('address: phone', theme, { width: 390, height: 844, phone: true }, async (s, ok) => {
+    const { page } = s;
+    for (const [tab, label] of [['profile', 'Profile'], ['server', 'Server settings']]) {
+      await load(page, `#/settings/${tab}`);
+      const list = await placeNow(page);
+      ok(`#/settings/${tab}: the section list (${SECTIONS[tab].length} items, no section, none current)`, list.rail === SECTIONS[tab].length && !list.h2.length && !list.current.length && list.h1.join() === 'Settings' && list.hash === `#/settings/${tab}`, JSON.stringify(list));
+      const seen = await watchTab(s, page);
+      const x = SECTIONS[tab][tab === 'profile' ? 1 : 8];
+      await page.locator(`main a[data-section="${x.id}"]`).click();
+      await until(page, (t) => document.querySelector('main h2').textContent === t, x.name);
+      const sec = await placeNow(page);
+      ok(`… ${x.name}: alone on the screen, with Back "‹ ${label}"`, sec.h2.join() === x.name && !sec.rail && sec.back === `‹ ${label}` && !sec.h1.length && sec.hash === `#/settings/${tab}/${x.id}`, JSON.stringify(sec));
+      ok('… focus on Back, not lost', await isFocused(page.locator('main a', { hasText: `‹ ${label}` })), await focusText(page));
+      await page.locator('main a', { hasText: `‹ ${label}` }).click();
+      await until(page, () => document.querySelector('main a[data-section]'));
+      ok('… Back: the list, the item just left focused', (await placeNow(page)).rail === SECTIONS[tab].length && await isFocused(page.locator(`main a[data-section="${x.id}"]`)), await focusText(page));
+      const r = await seen();
+      ok('… all of it in place: 0 requests, the tab still mounted', r.kept && !r.asked.length, JSON.stringify(r));
+      await load(page, `#/settings/${tab}/${x.id}`);
+      ok(`#/settings/${tab}/${x.id} opened by address: the section with Back`, (await placeNow(page)).back === `‹ ${label}`);
+      await load(page, `#/settings/${tab}/nope`);
+      ok(`#/settings/${tab}/nope goes to the list`, (await hashNow(page)) === `#/settings/${tab}` && (await placeNow(page)).rail === SECTIONS[tab].length);
+    }
+    await load(page, '#/settings');
+    ok('#/settings: the first tab\'s list', (await placeNow(page)).rail === 9 && (await hashNow(page)) === '#/settings');
+    await load(page, '#/settings/users/general');
+    ok('#/settings/users/general goes to #/settings/users', (await hashNow(page)) === '#/settings/users' && (await placeNow(page)).rail === 0);
+  });
+}
+
+// ---------------- rail (S01-07): one section, the rail beside it, the fade ----------------
+for (const theme of desktop('rail')) {
+  for (const [label, width, height] of [['desktop', 1366, 900], ['TV', 1917, 992]]) {
+    await leg(`rail: ${label}`, theme, { width, height }, async (s, ok) => {
+      const { page } = s;
+      const tv = width >= 1600;
+      for (const tab of ['profile', 'server']) {
+        await load(page, `#/settings/${tab}`);
+        const several = [];
+        for (const x of SECTIONS[tab]) {
+          await section(page, tab, x.id);
+          const h2 = await page.evaluate(() => [...document.querySelectorAll('main section[aria-labelledby="set-sec-title"] h2')].filter((e) => e.checkVisibility()).map((e) => e.textContent));
+          if (h2.join('|') !== x.name) several.push(`${x.id}: ${h2.join('|')}`);
+        }
+        ok(`${tab}: one visible h2 in the section column, in every section`, !several.length, several.join('; '));
+        const links = page.locator(`main nav[aria-label="${tab === 'server' ? 'Server settings' : 'Profile'}"] a`);
+        const told = await links.evaluateAll((list) => list.map((a) => ({ id: a.dataset.section, by: document.getElementById(a.getAttribute('aria-labelledby'))?.textContent, desc: document.getElementById(a.getAttribute('aria-describedby') || 'none')?.textContent || null, title: a.title || null, gap: a.previousElementSibling ? Math.round(a.getBoundingClientRect().top - a.previousElementSibling.getBoundingClientRect().bottom) : 0 })));
+        const want = SECTIONS[tab].map((x) => ({ id: x.id, by: x.name, desc: x.sub || null, title: x.sub || null }));
+        ok(`${tab}: each rail link is named by its section, described by its sub-label (its title too)`, isDeepStrictEqual(told.map(({ gap, ...r }) => r), want), JSON.stringify(told));
+        const starts = SECTIONS[tab].map((x, i) => i > 0 && x.group !== SECTIONS[tab][i - 1].group);
+        ok(`${tab}: a gap of 12 px more splits the groups`, told.slice(1).every((r, i) => r.gap === (starts[i + 1] ? 16 : 4)), told.map((r) => r.gap).join());
+      }
+      // The frame's measures, and the rail kept in view down a long section.
+      await load(page, '#/settings/server/general');
+      const box = (sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, width: Math.round(r.width) }; });
+      const item = await box('main a[data-section="general"]');
+      const sec = await box('main section[aria-labelledby="set-sec-title"]');
+      ok(`the rail is ${tv ? 300 : 220} px, 32 px from the section (${tv ? 1000 : 760} px)`, item.width === (tv ? 300 : 220) && Math.round(sec.left - item.right) === 32 && sec.width === (tv ? 1000 : 760), JSON.stringify({ item, sec }));
+      ok('the section starts at the rail\'s top, 24 px under the tab bar', Math.abs(item.top - sec.top) < 1.5 && Math.abs(sec.top - (await page.locator('main nav[aria-label="Settings sections"] a').first().evaluate((e) => e.getBoundingClientRect().bottom)) - 24) < 1.5, JSON.stringify({ item, sec }));
+      await load(page, '#/settings/profile/appearance');
+      await page.mouse.move(sec.left + 100, 700);
+      await page.mouse.wheel(0, 700);
+      await sleep(300);
+      const down = await page.evaluate(() => ({ h2: document.querySelector('main h2').getBoundingClientRect().top, first: document.querySelector('main a[data-section="appearance"]').getBoundingClientRect().top, header: parseFloat(getComputedStyle(document.querySelector('.settings-layout')).getPropertyValue('--header-h')) || 0 }));
+      ok('scrolled down a long section, the rail stays at the top, under the header', down.h2 < 0 && down.first >= down.header && down.first <= down.header + 24, JSON.stringify(down));
+      // A tab bar wider than the window (a narrower one): the current tab is brought into view again.
+      await load(page, '#/settings/server/general');
+      const inBar = () => until(page, () => { const n = document.querySelector('main nav[aria-label="Settings sections"]'); const c = n.querySelector('[aria-current="page"]').getBoundingClientRect(); const b = n.getBoundingClientRect(); return n.scrollWidth > n.clientWidth && c.left >= b.left - 1 && c.right <= b.right + 1; }, null, 2000);
+      await page.setViewportSize({ width: 900, height: 800 });
+      ok('resized to 900 px: the row overflows and the Settings tab is in view', await inBar());
+      await page.setViewportSize({ width, height });
+      // A tab without a rail: from the left edge, at most 1000 px.
+      await load(page, '#/settings/users');
+      const list = await box('main .settings-content');
+      const tabs = await box('main nav[aria-label="Settings sections"] a');
+      ok('a tab without a rail starts under the first tab, at most 1000 px wide', Math.abs(list.left - tabs.left) < 1.5 && list.width <= 1000, JSON.stringify({ list, tabs }));
+    });
+  }
+  await leg('rail: fade', theme, { prefs: { reduceMotion: false } }, async (s, ok) => {
+    const { page } = s;
+    await load(page, '#/settings/profile/appearance');
+    // The section's own animations just after a switch (in the page: what a switch starts is read before it ends).
+    const fades = (id) => page.evaluate(async (id) => {
+      const sec = document.querySelector('main section[aria-labelledby="set-sec-title"]');
+      const was = sec.querySelector('h2').textContent;
+      location.hash = `/settings/profile/${id}`;
+      for (let i = 0; i < 120 && sec.querySelector('h2').textContent === was; i++) await new Promise((r) => setTimeout(r, 2));
+      const list = sec.getAnimations();
+      const out = list.map((a) => ({ ms: a.effect.getTiming().duration, easing: a.effect.getTiming().easing, from: a.effect.getKeyframes()[0].opacity, to: a.effect.getKeyframes()[1].opacity }));
+      return out;
+    }, id);
+    const none = await fades('playback');
+    ok('reduced motion: a section appears at once', !none.length, JSON.stringify(none));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    ok('(the page is at full motion now)', await until(page, () => document.documentElement.dataset.motion === 'full'));
+    const full = await fades('listening');
+    ok('full motion: the section fades in, opacity 0 to 1, 150 ms', full.length === 1 && full[0].ms === 150 && full[0].from === '0' && full[0].to === '1', JSON.stringify(full));
+    await sleep(300);
+    await fades('playback');
+    const focused = await page.evaluate(() => { const sec = document.querySelector('main section[aria-labelledby="set-sec-title"]'); sec.querySelector('select, input, button').focus(); return { opacity: getComputedStyle(sec).opacity, running: sec.getAnimations().length }; });
+    ok('a control focused while it fades: shown at once, its ring with it', focused.opacity === '1' && !focused.running, JSON.stringify(focused));
+    await load(page, '#/settings/profile/appearance');
+    const first = await page.evaluate(() => document.querySelector('main section[aria-labelledby="set-sec-title"]').getAnimations().length);
+    ok('a page just loaded has no fade of its own', !first, String(first));
+  });
+}
+
+// ---------------- rail: the remote (S01-04, S01-14): every row of screens/01 "Focus and keys" ----------------
+// The page's controls are read here without nav.js: what shows, can be focused and is not one of a group's unchosen.
+const PAGE_KEYS = () => {
+  const SEL = 'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]';
+  const shows = (e) => { const r = e.getBoundingClientRect(); return (r.width || r.height) && e.checkVisibility({ visibilityProperty: true }) && !e.closest('[hidden], [inert]') && !e.matches(':disabled') && e.getAttribute('tabindex') !== '-1'; };
+  window.__controls = (sel) => [...document.querySelector(sel).querySelectorAll(SEL)].filter(shows);
+  window.__name = (e) => (!e ? 'nothing' : e === document.body ? 'body' : `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`);
+  window.__at = () => { const a = document.activeElement; const tab = a.closest('nav[aria-label="Settings sections"]'); return { name: window.__name(a), rail: a.closest('main a[data-section]')?.dataset.section || null, current: a.matches('main a[data-section][aria-current="page"]'), tab: tab ? (a.getAttribute('aria-current') === 'page' ? 'current' : 'other') : null, sec: Boolean(a.closest('main section')), menu: !a.closest('main') && a !== document.body }; };
+};
+const COLUMN = 'main section[aria-labelledby="set-sec-title"]';
+const at = (page) => page.evaluate(() => window.__at());
+const key = async (page, k) => { await page.keyboard.press(k); await sleep(30); return at(page); };
+/** Focus the i-th control of `sel`; is the focus on it? */
+const toNth = (page, sel, i) => page.evaluate(([sel, i]) => window.__controls(sel)[i]?.focus(), [sel, i]);
+const isNth = (page, sel, i) => page.evaluate(([sel, i]) => document.activeElement === window.__controls(sel)[i], [sel, i]);
+const railItem = (page, id) => page.locator(`main a[data-section="${id}"]`);
+const openItem = async (page, id) => {
+  await railItem(page, id).focus();
+  await page.keyboard.press('Enter');
+  await until(page, (id) => location.hash.endsWith(`/${id}`) && document.querySelector('main a[data-section][aria-current="page"]')?.dataset.section === id, id);
+  await settle(page, 100);
+};
+for (const theme of desktop('rail')) {
+  for (const [label, width, height] of [['desktop', 1366, 900], ['TV', 1917, 992]]) {
+    await leg(`rail: keys ${label}`, theme, { width, height, prefs: { textScale: null } }, async (s, ok) => {
+      const { page } = s;
+      await page.addInitScript(PAGE_KEYS);
+      // A page just drawn: any arrow goes to the section's first control; drawn while the remote is in use, it has it already.
+      for (const [hash, sel, k] of [['#/settings', COLUMN, 'ArrowDown'], ['#/settings/profile/playback', COLUMN, 'ArrowLeft'], ['#/settings/server', COLUMN, 'ArrowUp'], ['#/settings/server/downloads', COLUMN, 'ArrowRight'], ['#/settings/users', 'main .settings-content', 'ArrowDown']]) {
+        await load(page, hash);
+        // (The first one seen now: once the focus is in the theme grid, its other cards can take it too.)
+        const before = await page.evaluate((sel) => { window.__first = window.__controls(sel)[0]; return document.activeElement.matches('body, main'); }, sel);
+        const now = await key(page, k);
+        ok(`${hash} just drawn: ${k} goes to the first control`, before && (await page.evaluate(() => document.activeElement === window.__first)), `${before} ${now.name}`);
+      }
+      await load(page, '#/settings/profile/playback');
+      await key(page, 'ArrowDown');
+      for (const [tab, sel] of [['Users', 'main .settings-content'], ['Server settings', COLUMN]]) {
+        await tabBar(page).getByRole('link', { name: tab, exact: true }).focus();
+        await markPage(page);
+        await page.keyboard.press('Enter');
+        await pageChanged(page);
+        await settle(page);
+        ok(`the ${tab} tab opened with the remote starts on its first control`, await isNth(page, sel, 0), (await at(page)).name);
+      }
+      // Left from every control of every section: what is left of it on its line in the section, else the current rail
+      // item; a text field keeps the key; pills pass it on at their first only.
+      const firstPills = [];
+      let pressed = 0;
+      for (const tab of ['profile', 'server']) {
+        await load(page, `#/settings/${tab}`);
+        await key(page, 'ArrowDown');
+        const wrong = [];
+        for (const x of SECTIONS[tab]) {
+          await section(page, tab, x.id);
+          const n = await page.evaluate((c) => window.__controls(c).length, COLUMN);
+          for (let i = 0; i < n; i++) {
+            const c = await page.evaluate(([sel, i]) => {
+              const all = window.__controls(sel);
+              const e = all[i];
+              e?.focus();
+              if (!e || document.activeElement !== e) return null;
+              const r = e.getBoundingClientRect();
+              window.__e = e;
+              window.__left = window.__controls(sel).filter((o) => { const b = o.getBoundingClientRect(); return o !== e && b.right <= r.left + r.width / 2 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 0; });
+              const group = e.closest('.kind-pills[role="radiogroup"]');
+              return { name: window.__name(e), left: window.__left.length, pill: group ? [...group.children].indexOf(e) : null, value: e.value, stays: e.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="color"])') };
+            }, [COLUMN, i]);
+            if (!c) continue;
+            const now = await key(page, 'ArrowLeft');
+            pressed++;
+            const on = await page.evaluate(() => ({ same: document.activeElement === window.__e, value: window.__e.value, left: window.__left.includes(document.activeElement), group: Boolean(window.__e.closest('[role="radiogroup"]')?.contains(document.activeElement)) }));
+            if (c.pill === 0) firstPills.push(c.name);
+            const good = c.stays ? on.same : c.pill > 0 ? on.group && !on.same : c.left ? on.left : now.current;
+            if (c.value !== on.value) wrong.push(`${x.id}: ${c.name} changed its value`);
+            if (!good) wrong.push(`${x.id}: ${c.name} → ${now.name}${c.left ? ' (something to its left)' : ''}`);
+          }
+        }
+        ok(`${tab}: Left from every control: what is left of it in the section, else the current rail item; text fields keep it`, !wrong.length, `${wrong.length}: ${wrong.slice(0, 6).join('; ')}`);
+      }
+      ok('(Left was pressed on at least 60 controls, first pills among them)', pressed >= 60 && firstPills.length >= 1, `${pressed}, ${firstPills.join(', ')}`);
+      // … the CURRENT item, from a control level with another one.
+      await load(page, '#/settings/profile/appearance');
+      const level = await page.evaluate((c) => {
+        const items = () => [...document.querySelectorAll('main a[data-section]:not([aria-current])')].map((a) => a.getBoundingClientRect());
+        return window.__controls(c).some((o) => {
+          if (!o.matches('input[type="checkbox"]')) return false;
+          o.focus();
+          const r = o.getBoundingClientRect();
+          return items().some((b) => Math.min(r.bottom, b.bottom) > Math.max(r.top, b.top));
+        });
+      }, COLUMN);
+      const toCurrent = await key(page, 'ArrowLeft');
+      ok('Left from a control level with another rail item: the current one', level && toCurrent.rail === 'appearance' && toCurrent.current, `${level} ${toCurrent.name}`);
+      // Text fields, lists, sliders and pills keep Left and Right; Up and Down leave a field and a slider.
+      await load(page, '#/settings/server/general');
+      const field = page.getByLabel('Server name', { exact: true });
+      await field.focus();
+      await page.keyboard.press('End');
+      for (const [k, where] of [['ArrowLeft', 'at its end'], ['ArrowRight', 'at its end'], ['Home', ''], ['ArrowLeft', 'at its start']]) {
+        await key(page, k);
+        if (where) ok(`${k} in a text field (${where}) stays in it`, await isFocused(field), await focusText(page));
+      }
+      const walk = [];
+      for (let i = 0; i < 3; i++) walk.push((await key(page, 'ArrowDown')).sec);
+      for (let i = 0; i < 2; i++) walk.push((await key(page, 'ArrowUp')).sec);
+      ok('Down and Up walk the section\'s controls, not over to the rail', walk.every(Boolean), walk.join());
+      await field.focus();
+      const fell = await key(page, 'ArrowDown');
+      ok('Down leaves a text field', !(await isFocused(field)) && fell.sec, fell.name);
+      await load(page, '#/settings/profile/playback');
+      // A closed list: the arrows move on, nothing chosen, nothing saved; Enter opens it; open, its keys are its own.
+      const saves = () => s.requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.path}`);
+      const quiet = saves().length;
+      const values = () => page.evaluate((c) => window.__controls(c).map((e) => `${e.value} ${e.checked ?? ''}`).join(), COLUMN);
+      const wasValues = await values();
+      await toNth(page, COLUMN, 0);
+      const count = await page.evaluate((c) => window.__controls(c).length, COLUMN);
+      const lists = await page.evaluate((c) => window.__controls(c).map((e, i) => (e.tagName === 'SELECT' ? i : -1)).filter((i) => i >= 0), COLUMN);
+      const stuck = [];
+      const walked = [];
+      for (const k of ['ArrowDown', 'ArrowUp']) {
+        await toNth(page, COLUMN, k === 'ArrowDown' ? 0 : count - 1);
+        for (let i = 0; i < count; i++) {
+          await page.evaluate(() => (window.__e = document.activeElement));
+          const now = await key(page, k);
+          if (await page.evaluate(() => window.__e === document.activeElement)) {
+            if (i === count - 1) break; // the last control: there may be nothing lower on the page
+            stuck.push(`${k} on ${now.name}`);
+          }
+          if (!now.sec) break;
+          walked.push(now.name);
+        }
+      }
+      ok('Playback on the arrows alone: Down and Up walk through it, never held', !stuck.length && walked.length >= 3, `${stuck.join('; ')} | ${walked.join(', ')}`);
+      const held = [];
+      for (const i of lists) {
+        for (const k of ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp']) {
+          await toNth(page, COLUMN, i);
+          const to = await key(page, k);
+          if (k === 'ArrowLeft' && i === 0 && !(to.rail === 'playback' && to.current)) held.push(`Left ${i}: ${to.name}`);
+          if ((k === 'ArrowLeft' || k === 'ArrowDown') && (await isNth(page, COLUMN, i))) held.push(`${k} ${i} stays`);
+        }
+      }
+      await settle(page);
+      ok('Left from a list at the left edge: the current rail item; the arrows leave every list', lists.length > 0 && !held.length, held.join('; '));
+      ok('… no value changed, 0 saves', (await values()) === wasValues && saves().length === quiet, saves().slice(quiet).join());
+      const list = page.locator(`${COLUMN} select`).first();
+      const isOpen = () => list.evaluate((e) => e.matches(':open'));
+      await list.focus();
+      const value = await list.inputValue();
+      await key(page, 'Enter');
+      await sleep(150);
+      const opened = await isOpen();
+      await key(page, 'ArrowLeft');
+      await key(page, 'ArrowRight');
+      ok('Enter opens the list; Left and Right in it go nowhere else', opened && (await isFocused(list)), `${opened} ${await focusText(page)}`);
+      await page.keyboard.press('Escape');
+      await sleep(150);
+      ok('Escape closes it, nothing saved', !(await isOpen()) && (await isFocused(list)) && saves().length === quiet, saves().slice(quiet).join());
+      await key(page, 'Enter');
+      await sleep(150);
+      await key(page, value === (await list.evaluate((e) => e.options[0].value)) ? 'ArrowDown' : 'ArrowUp');
+      await page.keyboard.press('Enter');
+      await settle(page);
+      ok('a value chosen in it: one save, the focus on the list', (await list.inputValue()) !== value && saves().length === quiet + 1 && (await isFocused(list)), saves().slice(quiet).join());
+      await key(page, 'ArrowDown');
+      ok('… and closed again: Down moves on', !(await isFocused(list)) && saves().length === quiet + 1, await focusText(page));
+      await list.focus();
+      await page.keyboard.press('Space');
+      await sleep(150);
+      ok('Space opens it too', await isOpen());
+      await page.keyboard.press('Escape');
+      await load(page, '#/settings/server/general');
+      const sent = page.__sent.length;
+      const withList = await (async () => {
+        for (const x of SECTIONS.server) {
+          await section(page, 'server', x.id);
+          if (await page.evaluate((c) => { const e = window.__controls(c).find((o) => o.tagName === 'SELECT' && o.form); e?.focus(); return Boolean(e); }, COLUMN)) return x.id;
+        }
+        return null;
+      })();
+      await key(page, 'Enter');
+      await sleep(150);
+      const form = await page.evaluate(() => { const a = document.activeElement; return a.tagName === 'SELECT' && a.matches(':open'); });
+      await page.keyboard.press('Escape');
+      await settle(page);
+      const puts = page.__sent.slice(sent).filter((x) => x.method !== 'GET');
+      ok(`Enter on a list in Server's form (${withList}) opens it and saves nothing`, withList && form && !puts.length, `${form} ${puts.map((x) => x.path).join()}`);
+      await load(page, '#/settings/profile/playback');
+      // (Settings has no slider of its own: one put in the section.)
+      await page.evaluate((c) => { const i = document.createElement('input'); i.type = 'range'; i.id = 'probe-range'; i.value = 50; document.querySelector(`${c} h2`).after(i); }, COLUMN);
+      const range = page.locator('#probe-range');
+      await range.focus();
+      await key(page, 'ArrowLeft');
+      ok('Left on a slider moves the slider and stays', (await range.inputValue()) === '49' && (await isFocused(range)), await range.inputValue());
+      await key(page, 'ArrowDown');
+      ok('Down leaves a slider', !(await isFocused(range)), await focusText(page));
+      await load(page, '#/settings/profile/appearance');
+      const size = page.getByRole('radiogroup', { name: 'Text size', exact: true });
+      const normal = size.getByRole('radio', { name: 'Normal', exact: true });
+      await normal.focus();
+      await key(page, 'ArrowRight');
+      const second = await isFocused(size.getByRole('radio', { name: 'Large', exact: true }));
+      await key(page, 'ArrowLeft');
+      const first = await isFocused(normal);
+      const out = await key(page, 'ArrowLeft');
+      ok('pills: Right and Left move in the group; Left at the first pill goes to the current rail item', second && first && out.rail === 'appearance' && out.current, `${second} ${first} ${out.name}`);
+      await settle(page);
+      for (const tab of ['profile', 'server']) {
+        const ids = SECTIONS[tab].map((x) => x.id);
+        const [a, b] = tab === 'profile' ? ['playback', 'listening'] : ['general', 'downloads'];
+        await load(page, `#/settings/${tab}/${a}`);
+        await key(page, 'ArrowDown');
+        // Rail Up / Down: each item in turn, nothing switched; first item Up: the current tab; every tab's Down: the current item.
+        await railItem(page, ids[0]).focus();
+        const down = [];
+        for (let i = 1; i < ids.length; i++) down.push((await key(page, 'ArrowDown')).rail);
+        const up = [];
+        for (let i = 1; i < ids.length; i++) up.push((await key(page, 'ArrowUp')).rail);
+        ok(`${tab}: Down and Up walk the rail item by item, without switching`, isDeepStrictEqual(down, ids.slice(1)) && isDeepStrictEqual(up, ids.slice(0, -1).reverse()) && (await hashNow(page)) === `#/settings/${tab}/${a}`, `${down} | ${up}`);
+        const top = await key(page, 'ArrowUp');
+        ok(`${tab}: Up from the first item: the current tab`, top.tab === 'current', top.name);
+        await railItem(page, ids.at(-1)).focus();
+        const last = await key(page, 'ArrowDown');
+        ok(`${tab}: Down from the last item stays on it`, last.rail === ids.at(-1), last.name);
+        const strays = [];
+        for (let i = 0; i < 9; i++) {
+          await tabBar(page).getByRole('link').nth(i).focus();
+          const to = await key(page, 'ArrowDown');
+          if (to.rail !== a || !to.current) strays.push(`${i}: ${to.name}`);
+        }
+        ok(`${tab}: Down from each of the 9 tabs: the current rail item`, !strays.length, strays.join('; '));
+        // Enter: the section switches, the focus stays on the item, and is never on the body on the way.
+        await railItem(page, ids[0]).focus();
+        await page.evaluate(() => { window.__lost = []; const see = () => { if (document.activeElement?.matches('body, main')) window.__lost.push(location.hash); if (!window.__stop) requestAnimationFrame(see); }; see(); document.addEventListener('focusout', (e) => { if (!e.relatedTarget) window.__lost.push(`out ${location.hash}`); }); });
+        const bad = [];
+        for (const id of [...ids].reverse()) {
+          await openItem(page, id);
+          const now = await at(page);
+          if (now.rail !== id || !now.current) bad.push(`${id}: ${now.name}`);
+        }
+        const lost = await page.evaluate(() => ((window.__stop = true), window.__lost));
+        ok(`${tab}: Enter on each item switches, the focus stays on it, never on the body`, !bad.length && !lost.length, `${bad.join('; ')} ${lost.join()}`);
+        // Right: the section's first control, then the control last focused in this section.
+        await load(page, `#/settings/${tab}/${a}`);
+        await railItem(page, a).focus();
+        await key(page, 'ArrowRight');
+        ok(`${tab}: Right, nothing focused in the section yet: its first control`, await isNth(page, COLUMN, 0), (await at(page)).name);
+        await toNth(page, COLUMN, 2);
+        await railItem(page, ids[3]).focus(); // any item: the section that shows is what counts
+        await key(page, 'ArrowRight');
+        ok(`${tab}: Right comes back to the control last focused`, await isNth(page, COLUMN, 2), (await at(page)).name);
+        await openItem(page, b);
+        await key(page, 'ArrowRight');
+        ok(`${tab}: another section: Right goes to its own first control`, await isNth(page, COLUMN, 0), (await at(page)).name);
+        await openItem(page, a);
+        await key(page, 'ArrowRight');
+        // Server's fields are still there (mounted until P4-5); Profile's were drawn again: the first one.
+        const back = await page.evaluate((c) => window.__controls(c).indexOf(document.activeElement), COLUMN);
+        ok(`${tab}: the first section again: Right goes to the control it had, or (drawn again) its first`, back === 0 || (tab === 'server' && back === 2), String(back));
+        for (const how of ['disabled', 'hidden', 'gone']) {
+          await toNth(page, COLUMN, 1);
+          await railItem(page, a).focus();
+          await page.evaluate(([c, how]) => { const e = (window.__e = window.__controls(c)[1]); if (how === 'disabled') e.disabled = true; else if (how === 'hidden') e.style.display = 'none'; else e.replaceWith((window.__new = e.cloneNode(true))); }, [COLUMN, how]);
+          await key(page, 'ArrowRight');
+          ok(`${tab}: the control last focused is ${how}: Right goes to the first`, await isNth(page, COLUMN, 0), (await at(page)).name);
+          await page.evaluate((how) => { if (how === 'disabled') window.__e.disabled = false; else if (how === 'hidden') window.__e.style.display = ''; else window.__new.replaceWith(window.__e); }, how);
+        }
+        // Left from the rail: the menu.
+        for (const id of [ids[0], b, ids.at(-1)]) {
+          await railItem(page, id).focus();
+          const menu = await key(page, 'ArrowLeft');
+          if (theme === 'orbit') {
+            const open = await page.evaluate(() => document.documentElement.classList.contains('menu-open'));
+            const again = await key(page, 'ArrowRight');
+            ok(`${tab}: Left from the rail's ${id} opens Orbit's menu; Right comes back to the item`, menu.menu && open && again.rail === id, `${menu.name} ${again.name}`);
+          } else ok(`${tab}: Left from the rail's ${id} goes to the menu`, menu.menu, menu.name);
+        }
+      }
+      // Tabs without a rail: Down goes to the first control.
+      for (const tab of ['users', 'libraries', 'profiles']) {
+        await load(page, `#/settings/${tab}`);
+        const strays = [];
+        for (let i = 0; i < 9; i++) {
+          await tabBar(page).getByRole('link').nth(i).focus();
+          await key(page, 'ArrowDown');
+          if (!(await isNth(page, 'main .settings-content', 0))) strays.push(`${i}: ${(await at(page)).name}`);
+        }
+        ok(`${tab}: Down from each of the 9 tabs: the first control`, !strays.length, strays.join('; '));
+      }
+      // Server's hidden sections: arrows never reach them, and the focus is never lost.
+      await load(page, '#/settings/server/general');
+      await key(page, 'ArrowDown');
+      const astray = [];
+      for (const k of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) {
+        await toNth(page, COLUMN, 0);
+        for (let i = 0; i < 25; i++) {
+          await page.keyboard.press(k);
+          const t = await page.evaluate(() => { const a = document.activeElement; return a.matches('body, main') || a.closest('[hidden]') || !a.checkVisibility() ? window.__name(a) : null; });
+          if (t) astray.push(`${k}: ${t}`);
+        }
+      }
+      ok('server: 25 presses each way never reach a hidden section or lose the focus', !astray.length, astray.slice(0, 3).join('; '));
+    });
+  }
+  // A side menu (Arctic Side): Left from the rail goes to it, as from any left edge.
+  if (theme !== 'orbit') {
+    await leg('rail: keys side menu', 'arctic-side', {}, async (s, ok) => {
+      const { page } = s;
+      await page.addInitScript(PAGE_KEYS);
+      for (const tab of ['profile', 'server']) {
+        await load(page, `#/settings/${tab}`);
+        const strays = [];
+        for (const { id } of SECTIONS[tab]) {
+          await railItem(page, id).focus();
+          const menu = await key(page, 'ArrowLeft');
+          if (!menu.menu) strays.push(`${id}: ${menu.name}`);
+        }
+        ok(`${tab}: Left from every rail item goes to the menu`, !strays.length, strays.join('; '));
+        if (tab === 'server') continue; // its first control is a text field
+        await section(page, tab, 'playback');
+        await toNth(page, COLUMN, 0);
+        const cur = await key(page, 'ArrowLeft');
+        ok(`${tab}: Left from the section goes to the current rail item`, cur.current, cur.name);
+      }
+    });
+  }
+  // Without showPicker a list is as it was (its arrows are its own); with it but without :open, as with it.
+  for (const how of ['no showPicker', 'no :open']) {
+    await leg(`rail: lists, ${how}`, theme, {}, async (s, ok) => {
+      const { page } = s;
+      await page.addInitScript(PAGE_KEYS);
+      await page.addInitScript((how) => {
+        if (how === 'no showPicker') delete HTMLSelectElement.prototype.showPicker;
+        else { const was = CSS.supports.bind(CSS); CSS.supports = (...a) => (String(a[0]).includes(':open') ? false : was(...a)); }
+      }, how);
+      await load(page, '#/settings/profile/playback');
+      const list = page.locator(`${COLUMN} select`).first();
+      const saves = () => s.requests.filter((r) => r.method === 'PATCH').length;
+      await list.focus();
+      const value = await list.inputValue();
+      const n = saves();
+      if (how === 'no showPicker') {
+        await page.evaluate(() => { window.__used = []; window.addEventListener('keydown', (e) => window.__used.push(`${e.key} ${e.defaultPrevented}`)); });
+        for (const k of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']) await key(page, k);
+        ok('the four arrows stay on it and are left to the browser', (await isFocused(list)) && (await page.evaluate(() => window.__used.length > 0 && window.__used.every((x) => x.endsWith('false')))), `${await focusText(page)} ${await page.evaluate(() => window.__used.join())}`);
+        await page.keyboard.press('Escape');
+        return;
+      }
+      ok('closed: Left goes to the rail', (await key(page, 'ArrowLeft')).rail === 'playback' && (await list.inputValue()) === value);
+      for (const k of ['Enter', 'Space', 'Alt+ArrowDown']) {
+        await list.focus();
+        await page.keyboard.press(k);
+        await sleep(150);
+        // (A browser that sends the page an open list's keys: this one doesn't, so the key is made.)
+        const kept = await list.evaluate((e) => { const ev = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }); e.dispatchEvent(ev); return { open: e.matches(':open'), prevented: ev.defaultPrevented, on: document.activeElement === e }; });
+        ok(`${k} opens it; an arrow that reaches the page is left to it`, kept.open && !kept.prevented && kept.on, JSON.stringify(kept));
+        await sleep(300);
+        await page.keyboard.press('Escape');
+        await sleep(150);
+        ok(`… Escape closes it: Left moves again`, (await key(page, 'ArrowLeft')).rail === 'playback', await focusText(page));
+      }
+      ok('nothing was saved', saves() === n && (await list.inputValue()) === value, String(saves() - n));
+    });
+  }
+  await leg('rail: keys phone', theme, { width: 390, height: 844, phone: true }, async (s, ok) => {
+    const { page } = s;
+    await page.addInitScript(PAGE_KEYS);
+    const onSection = (id) => until(page, (id) => location.hash.endsWith(`/${id}`) && [...document.querySelectorAll('main a')].some((a) => a.textContent.startsWith('‹')), id);
+    const onList = () => until(page, () => document.querySelectorAll('main a[data-section]').length > 0);
+    const back = (k) => (k.endsWith('Back') ? page.evaluate((k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })), k) : page.keyboard.press(k));
+    for (const [tab, id] of [['profile', 'playback'], ['server', 'tasks']]) {
+      const ids = SECTIONS[tab].map((x) => x.id);
+      await load(page, `#/settings/${tab}`);
+      const first = await key(page, 'ArrowDown');
+      ok(`${tab}: the list just drawn: the first arrow goes to its first item`, first.rail === ids[0], first.name);
+      const chip = await key(page, 'ArrowUp');
+      ok(`${tab}: Up from it: the current chip`, chip.tab === 'current', chip.name);
+      const strays = [];
+      for (let i = 0; i < 9; i++) {
+        await tabBar(page).getByRole('link').nth(i).focus();
+        const to = await key(page, 'ArrowDown');
+        if (to.rail !== ids[0]) strays.push(`${i}: ${to.name}`);
+      }
+      ok(`${tab}: Down from each chip: the first item`, !strays.length, strays.join('; '));
+      for (const k of ['Escape', 'Backspace', 'BrowserBack', 'GoBack']) {
+        for (const from of ['the list', 'a control', 'its address', 'the list at #/settings', 'another page']) {
+          if (from.endsWith('#/settings') && tab !== 'profile') continue;
+          if (from === 'its address') await load(page, `#/settings/${tab}/${id}`);
+          else if (from === 'another page') {
+            await load(page, '#/settings/users');
+            await hashTo(page, `#/settings/${tab}/${id}`);
+          } else {
+            await load(page, from.endsWith('#/settings') ? '#/settings' : `#/settings/${tab}`);
+            await key(page, 'ArrowDown');
+            await railItem(page, id).focus();
+            await page.keyboard.press('Enter');
+          }
+          await onSection(id);
+          await settle(page, 100);
+          if (from === 'a control') await page.evaluate((c) => window.__controls(c).find((e) => e.matches('button, input[type="checkbox"]')).focus(), COLUMN);
+          const len = await page.evaluate(() => history.length);
+          await back(k);
+          const there = await onList();
+          await sleep(150);
+          const now = await at(page);
+          const hash = await hashNow(page);
+          ok(`${tab}/${id} from ${from}: ${k} goes to the list, ${id} focused, no new history entry`, there && now.rail === id && hash === (from.endsWith('#/settings') ? '#/settings' : `#/settings/${tab}`) && (await page.evaluate(() => history.length)) === len, `${hash} ${now.name}`);
+        }
+      }
+      // From the list, Back goes on to the page before it, not to the section again.
+      await load(page, '#/settings/users');
+      await hashTo(page, `#/settings/${tab}/${id}`);
+      await page.keyboard.press('Escape');
+      await onList();
+      await page.keyboard.press('Backspace');
+      ok(`${tab}: Back again, from the list: the page before`, await until(page, () => location.hash === '#/settings/users'), await hashNow(page));
+    }
+    // Back from a focus outside the screen (a player at the bottom, say): the list's item.
+    for (const k of ['Escape', 'Backspace', 'BrowserBack']) {
+      await load(page, '#/settings/profile/playback');
+      await page.evaluate(() => { const b = document.createElement('button'); b.id = 'probe-mini'; b.textContent = 'Player'; document.body.append(b); b.focus(); });
+      await back(k);
+      ok(`${k} from the player: the list, its item focused`, (await onList()) && (await until(page, () => window.__at().rail === 'playback', null, 1000)), (await at(page)).name);
+    }
+    // A text field: Backspace deletes; Escape goes back. A dialog or a question open over the screen: Escape closes only that.
+    await load(page, '#/settings/server/general');
+    const name = page.getByLabel('Server name', { exact: true });
+    await name.focus();
+    await page.keyboard.press('End');
+    const was = await name.inputValue();
+    await page.keyboard.press('Backspace');
+    ok('Backspace in a text field deletes there', (await name.inputValue()) === was.slice(0, -1) && (await isFocused(name)), await name.inputValue());
+    await page.evaluate(() => { const d = document.createElement('dialog'); d.id = 'probe-dialog'; d.innerHTML = '<button>OK</button>'; document.body.append(d); d.showModal(); });
+    await page.keyboard.press('Escape');
+    await sleep(150);
+    ok('Escape with a dialog open closes the dialog only', (await page.evaluate(() => !document.querySelector('#probe-dialog').open)) && (await hashNow(page)) === '#/settings/server/general', await hashNow(page));
+    await name.focus();
+    await page.keyboard.press('Escape');
+    ok('Escape in a text field: the list, its item focused', (await onList()) && (await at(page)).rail === 'general', (await at(page)).name);
+    await load(page, '#/settings/profile/apps');
+    const revoke = page.getByRole('button', { name: 'Revoke Symfonium on my phone', exact: true });
+    await revoke.focus();
+    await page.keyboard.press('Enter');
+    const asked = await page.getByRole('group', { name: 'Revoke Symfonium on my phone?' }).isVisible();
+    await page.keyboard.press('Escape');
+    await sleep(150);
+    ok('Escape on an open question closes the question, the screen stays', asked && (await hashNow(page)) === '#/settings/profile/apps' && (await isFocused(revoke)), `${asked} ${await hashNow(page)} ${await focusText(page)}`);
+    // Escape from inside a text field leaves the page: the field loses the focus first, so what was typed is saved.
+    await load(page, '#/settings/profile/playback');
+    const lang = page.getByLabel('Preferred audio language', { exact: true });
+    await lang.focus();
+    const saved = await patchOf(page, async () => { await lang.fill('de'); await page.keyboard.press('Escape'); });
+    ok('Escape in a Playback language field: one PATCH with the value, and the list shown', saved && isDeepStrictEqual(saved.prefs, { audioLanguage: 'de' }) && (await onList()), JSON.stringify(saved));
+    await load(page, '#/settings/profile/playback');
+    await page.getByLabel('Preferred audio language', { exact: true }).focus();
+    const none = await patchOf(page, () => page.keyboard.press('Escape'), 700);
+    ok('Escape in a field left as it was: no PATCH, the list shown', !none && (await onList()), JSON.stringify(none));
+  });
+}
+
 // ---------------- appearance: each control saves the right pref ----------------
 for (const theme of desktop('appearance')) {
   const prefs = { accent: null, glass: 'tinted', reduceEffects: null, oled: null, contrast: null, textScale: null, cardPreviews: null, reduceMotion: false };
   await leg('appearance', theme, { prefs }, async (s, ok) => {
     const { page } = s;
+    await page.addInitScript(PAGE_KEYS);
     await load(page, '#/settings/profile');
+    // S02-02, the rows as they are read: each control's name is its row's label, its description the row's hint and note.
+    const ROWS = [
+      ['radiogroup', 'Theme', ''],
+      ['group', 'Accent colour', /Each colour is adjusted so it stays readable in this theme\.$/],
+      ['radiogroup', 'Glass', 'How see-through menus and panels are. Solid is easiest to read and fastest on TVs.'],
+      ['switch', 'True black', 'A black page with thin edges on panels. Saves power on OLED TVs and phones.'],
+      ['switch', 'Reduce motion', 'Nothing grows, slides or zooms. Fades stay, so you can still see what changed.'],
+      ['switch', 'Play previews on cards', 'After a moment on a title, a few silent seconds of it play on the card. Never on kids profiles or with Reduce motion on.'],
+      ['radiogroup', 'Text size', 'Makes the words bigger everywhere in Atomix.'],
+      ['switch', 'More contrast', 'Stronger text, solid panels and clear edges on buttons and cards.'],
+    ];
+    const spoken = (loc) => loc.evaluate((e) => {
+      const read = (a) => (e.getAttribute(a) || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? `(no #${id})`).join(' ');
+      // Words a screen reader meets on its way through the row: none of them the label a second time.
+      let again = 0;
+      const box = e.closest('label') || e.parentElement;
+      const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.textContent.trim() === read('aria-labelledby') && !n.parentElement.closest('[aria-hidden="true"]')) again++;
+      return { by: e.hasAttribute('aria-labelledby') && !e.hasAttribute('aria-label'), desc: read('aria-describedby'), again };
+    });
+    const order = [];
+    for (const [role, name, hint] of ROWS) {
+      const loc = page.locator('main').getByRole(role, { name, exact: true });
+      const n = role === 'group' && name === 'Accent colour' ? loc.first() : loc;
+      const got = await spoken(n);
+      ok(`${name}: named by its row's label, once, and described by its hint`, got.by && !got.again && (hint instanceof RegExp ? hint.test(got.desc) : got.desc === hint), JSON.stringify(got));
+      order.push(await n.evaluate((e) => Math.round(e.getBoundingClientRect().top)));
+    }
+    ok('the rows are in order', order.every((y, i) => !i || y > order[i - 1]), order.join());
+    ok('one h2, then the groups Theme, Effects, Reading', isDeepStrictEqual(await page.locator('main :is(h2, h3)').evaluateAll((l) => l.map((e) => `${e.tagName} ${e.textContent}`)), ['H2 Appearance', 'H3 Theme', 'H3 Effects', 'H3 Reading']), (await page.locator('main :is(h2, h3)').allTextContents()).join());
+    await page.locator('main').getByText('Reduce motion', { exact: true }).first().click();
+    ok('a press on a row\'s words flips its switch', await until(page, () => document.querySelector('main [role=switch]:checked') !== null, null, 2000));
+    await until(page, () => window.__toasts.length > 0, null, 3000);
+    await page.getByRole('switch', { name: 'Reduce motion', exact: true }).uncheck({ force: true });
+    await until(page, () => window.__toasts.length > 1, null, 3000);
+    // The remote in the theme grid: from outside one stop; inside every card; Left at the first of a line reaches the
+    // rail, Down past the last line leaves, Tab leaves at once. Nothing is chosen on the way.
+    const asked = () => s.requests.filter((r) => r.method !== 'GET').length;
+    const was = asked();
+    const grid = page.getByRole('radiogroup', { name: 'Theme', exact: true });
+    const cards = grid.getByRole('radio');
+    const focused = () => cards.evaluateAll((l) => l.indexOf(document.activeElement));
+    const stops = () => cards.evaluateAll((l) => l.filter((e) => e.tabIndex === 0).length);
+    const count = await cards.count();
+    ok('theme grid: one tab stop from outside, the chosen theme', (await stops()) === 1 && (await cards.evaluateAll((l) => l.find((e) => e.tabIndex === 0).getAttribute('aria-checked'))) === 'true');
+    await grid.getByRole('radio', { checked: true }).focus();
+    await cards.first().focus();
+    const seen = new Set([0]);
+    for (let line = 0; line < count; line++) {
+      for (let i = 0; i < count; i++) {
+        const before = await focused();
+        const y = await cards.nth(before).evaluate((e) => e.offsetTop);
+        await key(page, 'ArrowRight');
+        const now = await focused();
+        if (now < 0 || (await cards.nth(now).evaluate((e) => e.offsetTop)) !== y) {
+          await cards.nth(before).focus();
+          break;
+        }
+        seen.add(now);
+      }
+      for (let i = 0; i < count; i++) {
+        const before = await focused();
+        const now = await key(page, 'ArrowLeft');
+        if ((await focused()) < 0) {
+          ok(`theme grid: Left from card ${before + 1}, the first of its line: the current rail item`, now.rail === 'appearance' && now.current, now.name);
+          const back = await key(page, 'ArrowRight');
+          ok('… and Right comes back to that card', (await focused()) === before, back.name);
+          break;
+        }
+      }
+      await key(page, 'ArrowDown');
+      if ((await focused()) < 0) break;
+      seen.add(await focused());
+    }
+    ok('theme grid: the arrows reach every card', seen.size === count, [...seen].join());
+    ok('theme grid: Down past the last line goes on to the accent colours', (await page.evaluate(() => Boolean(document.activeElement.closest('main [role=group]')))) && (await stops()) === 1, await focusText(page));
+    await cards.nth(1).focus();
+    await page.keyboard.press('Tab');
+    ok('theme grid: Tab leaves it', (await focused()) < 0 && (await stops()) === 1, await focusText(page));
+    ok('theme grid: nothing chosen on the way', asked() === was);
+    // S02-03 and S02-04: the strip. What the page has on <html>, and what the strip's parts show.
+    const accentGroup = page.locator('main').getByRole('group', { name: 'Accent colour', exact: true }).first();
+    const strip = () => page.evaluate(() => {
+      const play = [...document.querySelectorAll('main [aria-hidden="true"] *')].find((e) => e.textContent === 'Play');
+      const chip = play.parentElement.lastElementChild;
+      const c = getComputedStyle(play);
+      return { play: c.backgroundColor, ink: c.color, chip: getComputedStyle(chip).color, still: [play, chip].every((e) => getComputedStyle(e).transitionDuration.split(',').every((d) => parseFloat(d) === 0)) };
+    });
+    const html = () => page.evaluate(() => [document.documentElement, document.body, document.querySelector('main')].map((e) => e.getAttribute('style')).join(' | '));
+    const rgb = (hex) => `rgb(${(hex.length === 4 ? hex.replace(/[^#]/g, '$&$&') : hex).match(/[^#]{2}/g).map((x) => parseInt(x, 16)).join(', ')})`;
+    const atRest = await strip();
+    const htmlWas = await html();
+    const red = accentGroup.getByRole('button', { name: ACCENT_SWATCHES[0].name, exact: true });
+    await red.focus();
+    const walkWrong = [];
+    for (let i = 0; i < ACCENT_SWATCHES.length; i++) {
+      const on = await page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+      const now = await strip();
+      const shown = clampAccent(ACCENT_SWATCHES[i].hex, 'dark');
+      if (on !== ACCENT_SWATCHES[i].name || now.play !== rgb(shown) || now.chip !== rgb(shown) || now.ink !== rgb(onAccent(shown)) || !now.still || (await html()) !== htmlWas) walkWrong.push(`${on}: ${JSON.stringify(now)}`);
+      if (i < ACCENT_SWATCHES.length - 1) await key(page, 'ArrowRight');
+    }
+    ok('Right ×9 from the first swatch stays on the swatches: each one is on the strip, clamped, and <html> as it was', !walkWrong.length, walkWrong.join('; '));
+    for (let i = 0; i < 9; i++) await key(page, 'ArrowLeft');
+    await key(page, 'ArrowLeft');
+    ok('… Left from the first: Theme default; the strip is the page\'s', (await isFocused(page.getByRole('button', { name: 'Theme default', exact: true }))) && isDeepStrictEqual(await strip(), atRest), await focusText(page));
+    const toRail = await key(page, 'ArrowLeft');
+    ok('… and Left again: the current rail item', toRail.rail === 'appearance' && toRail.current, toRail.name);
+    await red.focus();
+    await page.getByRole('switch', { name: 'True black', exact: true }).focus();
+    ok('leaving the group: the strip is the page\'s again', isDeepStrictEqual(await strip(), atRest), JSON.stringify(await strip()));
+    const custom = page.getByLabel('Custom…', { exact: true });
+    await custom.focus();
+    await page.keyboard.type('#00');
+    const part = await strip();
+    await page.keyboard.type('ff00');
+    const full = await strip();
+    await page.keyboard.press('Backspace'); // #00ff0: not a colour
+    const invalid = await strip();
+    ok('Custom: a valid colour is on the strip, an unfinished one changes nothing', isDeepStrictEqual(part, atRest) && full.play === rgb(clampAccent('#00ff00', 'dark')) && isDeepStrictEqual(invalid, full) && (await html()) === htmlWas, JSON.stringify([part, full, invalid]));
+    ok('… nothing sent', asked() === was);
+    await custom.fill('');
     const saved = async (what, loc, act, want, toast) => {
       const n = await toastCount(page);
       const body = await patchOf(page, act);
@@ -384,6 +1278,13 @@ for (const theme of desktop('appearance')) {
     const hex = page.getByLabel('Custom…', { exact: true });
     await hex.fill('3A7BFF');
     await saved('3A7BFF typed, then Enter', hex, () => hex.press('Enter'), { accent: '#3a7bff' }, 'Accent colour saved');
+    await hex.fill('#12a594');
+    const apply = page.getByRole('button', { name: 'Apply', exact: true });
+    await saved('#12a594 typed, then Apply', apply, () => press(apply), { accent: '#12a594' }, 'Accent colour saved');
+    ok('picked: the page takes the colour', (await page.evaluate(() => document.documentElement.style.getPropertyValue('--a-9'))) === clampAccent('#12a594', 'dark'));
+    await def.focus();
+    const deflt = await strip();
+    ok('Theme default focused while a colour is chosen: the strip shows another', deflt.play !== rgb(clampAccent('#12a594', 'dark')), deflt.play);
     await hex.fill('blue');
     const bad = await patchOf(page, () => hex.press('Enter'), 800);
     ok('a bad colour says "Enter a colour like #3a7bff." and sends nothing', !bad && (await page.getByText('Enter a colour like #3a7bff.', { exact: true }).first().isVisible()), JSON.stringify(bad));
@@ -396,9 +1297,16 @@ for (const theme of desktop('appearance')) {
     await saved('True black', oled, () => press(oled, 'Space'), { oled: !oledWas });
     const more = page.getByRole('switch', { name: /^More contrast/ });
     await saved('More contrast on', more, () => press(more, 'Space'), { contrast: 'more' });
+    const locked = page.getByRole('radiogroup', { name: 'Glass', exact: true });
+    const said = await spoken(locked);
+    ok('Glass is locked on Solid, and says why', (await locked.getAttribute('aria-disabled')) === 'true' && /fastest on TVs\. Solid while More contrast is on\.$/.test(said.desc) && (await locked.getByRole('radio', { name: 'Solid', exact: true }).getAttribute('aria-checked')) === 'true', said.desc);
+    await page.getByText('Solid while More contrast is on.', { exact: true }).waitFor();
+    const none = await patchOf(page, async () => { await locked.getByRole('radio', { name: 'Clear', exact: true }).click({ force: true }); await locked.getByRole('radio', { name: 'Solid', exact: true }).focus(); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowLeft'); }, 800);
+    ok('… a press, Enter or Left on it sends nothing; Left goes to the rail', !none && (await at(page)).rail === 'appearance', JSON.stringify(none));
     await saved('More contrast off', more, () => press(more, 'Space'), { contrast: 'normal' });
-    const cards = page.getByRole('switch', { name: /^Play previews on cards/ });
-    await saved('Play previews on cards', cards, () => press(cards, 'Space'), { cardPreviews: false });
+    ok('Glass is free again, the note gone', (await locked.getAttribute('aria-disabled')) === null && (await page.getByText('Solid while More contrast is on.').count()) === 0);
+    const clips = page.getByRole('switch', { name: /^Play previews on cards/ });
+    await saved('Play previews on cards', clips, () => press(clips, 'Space'), { cardPreviews: false });
     // Pills: a click, and Right/Left moving and choosing.
     const glass = page.getByRole('radiogroup', { name: 'Glass', exact: true });
     const clear = glass.getByRole('radio', { name: 'Clear', exact: true });
@@ -418,8 +1326,37 @@ for (const theme of desktop('appearance')) {
     // Theme last: Daylight, then a fresh load has no True black switch.
     const day = page.getByRole('radio', { name: /^Daylight/ });
     await saved('the Daylight theme', day, () => press(day), { theme: 'daylight' }, 'Theme: Daylight');
+    ok('on Daylight True black goes at once, the focus stays', (await page.getByRole('switch', { name: 'True black' }).count()) === 0 && (await isFocused(day)), await focusText(page));
     await load(page, '#/settings/profile');
     ok('on Daylight there is no True black switch', (await page.getByRole('switch', { name: /^True black/ }).count()) === 0 && (await page.getByRole('switch', { name: /^More contrast/ }).count()) === 1);
+  });
+}
+
+// Theme default on the strip: what picking it gives (the theme's own accent), and after it the strip follows the page.
+for (const theme of LEGS.includes('appearance') ? ['arctic', 'arctic-side', ...THEMES] : []) {
+  await leg('appearance: theme default', theme, { prefs: { accent: '#d6409f', contrast: null, glass: 'tinted' } }, async (s, ok) => {
+    const { page } = s;
+    await load(page, '#/settings/profile/appearance');
+    const look = () => page.evaluate(() => {
+      const play = [...document.querySelectorAll('main [aria-hidden="true"] *')].find((e) => e.textContent === 'Play');
+      const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+      const read = (c) => { x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
+      const page = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--accent)' })); // the page's own, beside the strip
+      const its = read(getComputedStyle(page).color);
+      page.remove();
+      return { rgb: read(getComputedStyle(play).backgroundColor), page: its, own: play.parentElement.style.getPropertyValue('--accent') };
+    });
+    const def = page.getByRole('button', { name: 'Theme default', exact: true });
+    await def.focus();
+    const before = await look();
+    const n = await toastCount(page);
+    await press(def);
+    await toastSince(page, n, 'Accent colour: theme default');
+    await sleep(1500); // Orbit's --tint eases
+    const after = await look();
+    ok('picked with the focus on it: the strip has no colour of its own', after.own === '' && (await isFocused(def)), after.own);
+    ok('the preview was the colour it gives', before.own !== '' && before.rgb.every((v, i) => Math.abs(v - after.page[i]) <= 3), `${before.rgb} | ${after.page}`);
+    ok('… and the strip shows what the page has', after.rgb.every((v, i) => Math.abs(v - after.page[i]) <= 3), `${after.rgb} | ${after.page}`);
   });
 }
 
@@ -427,7 +1364,7 @@ for (const theme of desktop('appearance')) {
 for (const theme of desktop('menu')) {
   await leg('menu', theme, { prefs: { pinnedLibraries: [2, 1] } }, async (s, ok) => {
     const { page } = s;
-    await load(page, '#/settings/profile');
+    await load(page, '#/settings/profile/menu');
     const row = (name) => page.locator('main div').filter({ has: page.getByRole('switch', { name: `Pin ${name}`, exact: true }) }).last();
     const ids = { Films: 1, TV: 2, Music: 3 };
     let pinned = [2, 1];
@@ -457,7 +1394,26 @@ for (const theme of desktop('profile')) {
   const prefs = { quality: null, subtitleSize: null, subtitleLanguage: null, audioLanguage: null, autoplayNext: null, skipIntros: null, levelVolume: null, spokenBack: null, spokenForward: null };
   await leg('profile', theme, { prefs }, async (s, ok) => {
     const { page } = s;
-    await load(page, '#/settings/profile');
+    await load(page, '#/settings/profile/playback');
+    // S02-01: the rail's sections in the spec's order; one h2, no panel inside a panel, in every one.
+    ok('the rail lists the sections in order', isDeepStrictEqual(await page.locator('main a[data-section]').evaluateAll((l) => l.map((a) => a.dataset.section)), ['appearance', 'playback', 'menu', 'home', 'listening', 'stats', 'apps', 'devices', 'account']));
+    for (const x of SECTIONS.profile) {
+      await section(page, 'profile', x.id);
+      const heads = await page.locator('main h2').allTextContents();
+      ok(`${x.id}: one h2`, heads.length === 1, heads.join());
+    }
+    // S02-05: every Playback row has its hint, and reads as label, then hint.
+    await section(page, 'profile', 'playback');
+    const HINTS = [
+      ['Default quality', 'Lower quality converts video on the server to save bandwidth.'],
+      ['Subtitle size', 'How big subtitles are, on every device.'],
+      ['Preferred subtitle language', 'Two-letter code. Leave empty to only show forced subtitles.'],
+      ['Preferred audio language', "Two-letter code, for example en. Leave empty to use each title's own."],
+      ['Play the next episode automatically', 'When an episode ends, the next one starts.'],
+      ['Skip intros automatically', 'You can still choose Watch it when it skips.'],
+    ];
+    const read = await page.locator('main section :is(select, input)').evaluateAll((l) => l.map((e) => ['aria-labelledby', 'aria-describedby'].map((a) => (e.getAttribute(a) || '').split(' ').map((id) => document.getElementById(id)?.textContent).join(' '))));
+    ok('Playback: every row has its label and hint, in order', isDeepStrictEqual(read, HINTS), JSON.stringify(read));
     const sends = async (what, act, want) => {
       const body = await patchOf(page, act);
       ok(`${what} sends ${JSON.stringify(want)}`, body && isDeepStrictEqual(body.prefs, want), JSON.stringify(body));
@@ -468,9 +1424,11 @@ for (const theme of desktop('profile')) {
     await sends('Preferred audio language "fr"', async () => { await page.getByLabel('Preferred audio language', { exact: true }).fill('fr'); await page.keyboard.press('Tab'); }, { audioLanguage: 'fr' });
     await sends('Play the next episode automatically (off)', () => press(page.getByRole('switch', { name: /^Play the next episode automatically/ }), 'Space'), { autoplayNext: false });
     await sends('Skip intros automatically (on)', () => press(page.getByRole('switch', { name: /^Skip intros automatically/ }), 'Space'), { skipIntros: true });
+    await section(page, 'profile', 'listening');
     await sends('Even out volume between songs (off)', () => press(page.getByRole('switch', { name: /^Even out volume between songs/ }), 'Space'), { levelVolume: false });
     await sends('Skip back 30 seconds', () => page.getByLabel('Skip back', { exact: true }).selectOption({ label: '30 seconds' }), { spokenBack: 30 });
     await sends('Skip forward 60 seconds', () => page.getByLabel('Skip forward', { exact: true }).selectOption({ label: '60 seconds' }), { spokenForward: 60 });
+    await section(page, 'profile', 'account');
     const name = page.getByLabel('Display name', { exact: true });
     const body = await patchOf(page, async () => { await name.fill('Settings check'); await page.keyboard.press('Tab'); });
     ok('Display name sends PATCH /api/me { displayName }', body?.displayName === 'Settings check', JSON.stringify(body));
@@ -487,8 +1445,8 @@ for (const theme of desktop('profile')) {
     ok('an Account card (not the Kids "Profile" card)', (await panel(page, 'Account').count()) === 1 && (await page.getByRole('heading', { name: 'Profile', level: 2, exact: true }).count()) === 0);
     // Left while a request is on its way: when its answer comes, the toast today's page gave still shows, and nothing
     // else does (no error toast, no error in the console). The answer is held until the page has gone to Search.
-    const leftMidway = async (what, method, path, act, want) => {
-      await load(page, '#/settings/profile');
+    const leftMidway = async (what, method, path, id, act, want) => {
+      await load(page, `#/settings/profile/${id}`);
       let release;
       const held = new Promise((r) => (release = r));
       const re = new RegExp(`/api${path.replace(/[/]/g, '\\/')}$`);
@@ -508,19 +1466,19 @@ for (const theme of desktop('profile')) {
       ok(`${what}, page left before the answer: toasts ${JSON.stringify(want)}, no error in the console`, sentIt && isDeepStrictEqual(toasts, want) && !newErrs.length, `sent=${sentIt} toasts=${JSON.stringify(toasts)} errors=${newErrs.join(' | ')}`);
       s.errors.splice(errs); // reported here, not again at the end of the leg
     };
-    await leftMidway('Revoke an app password', 'DELETE', '/me/app-passwords/9701', async () => {
+    await leftMidway('Revoke an app password', 'DELETE', '/me/app-passwords/9701', 'apps', async () => {
       await press(page.getByRole('button', { name: 'Revoke Symfonium on my phone', exact: true }));
       await press(page.getByRole('group', { name: 'Revoke Symfonium on my phone?' }).getByRole('button', { name: 'Revoke', exact: true }));
     }, ['Revoked Symfonium on my phone']);
-    await leftMidway('Make an app password', 'POST', '/me/app-passwords', async () => {
+    await leftMidway('Make an app password', 'POST', '/me/app-passwords', 'apps', async () => {
       await panel(page, 'Apps').getByLabel('Name', { exact: true }).fill('Left midway');
       await press(page.getByRole('button', { name: 'Add an app password', exact: true }));
     }, []);
-    await leftMidway('Approve a Quick Connect code', 'POST', '/quickconnect/approve', async () => {
+    await leftMidway('Approve a Quick Connect code', 'POST', '/quickconnect/approve', 'devices', async () => {
       await page.getByLabel('Code', { exact: true }).fill('ABC123');
       await press(page.getByRole('button', { name: 'Approve', exact: true }));
     }, ['Signed in Lounge TV']);
-    await leftMidway('Change password', 'POST', '/me/password', async () => {
+    await leftMidway('Change password', 'POST', '/me/password', 'account', async () => {
       await page.getByLabel('Current password', { exact: true }).fill('not-the-password');
       await page.getByLabel('New password', { exact: true }).fill('abcdefgh1');
       await page.getByLabel('Confirm new password', { exact: true }).fill('abcdefgh1');
@@ -529,7 +1487,17 @@ for (const theme of desktop('profile')) {
   });
   await leg('profile: kids', theme, { who: 'kids' }, async (s, ok) => {
     const { page } = s;
-    await load(page, '#/settings/profile');
+    // S02-01: Quick Connect only when the server has it.
+    const heads = () => page.locator('main h3').allTextContents();
+    await load(page, '#/settings/profile/devices');
+    const withIt = await heads();
+    const off = await override(page, '/api/status', async (route) => { const r = await route.fetch(); json(route, { ...(await r.json()), quickConnect: false }); });
+    await load(page, '#/settings/profile/devices');
+    const without = await heads();
+    await off();
+    ok('Devices: Quick Connect and Install Atomix; without Quick Connect on the server, Install Atomix alone', isDeepStrictEqual(withIt, ['Quick Connect', 'Install Atomix']) && isDeepStrictEqual(without, ['Install Atomix']), `${withIt} | ${without}`);
+    await load(page, '#/settings/profile/account');
+    ok('Kids: the rail calls Account "Profile"', ((await page.locator('main a[data-section="account"]').textContent()) || '').startsWith('Profile'));
     const card = panel(page, 'Profile');
     ok('the "Profile" card with "Kids profile" and Switch profile', (await card.getByText('Kids profile', { exact: true }).isVisible()) && (await card.getByRole('link', { name: 'Switch profile' }).isVisible()));
     ok('no Account card and no password form', (await page.getByRole('heading', { name: 'Account', exact: true }).count()) === 0 && (await page.getByRole('button', { name: 'Change password' }).count()) === 0 && (await page.getByLabel('Current password').count()) === 0);
@@ -835,8 +1803,56 @@ for (const theme of desktop('server')) {
   await leg('server', theme, {}, async (s, ok) => {
     const { page } = s;
     await load(page, '#/settings/server');
-    // An untouched form: the body sent equals today's.
-    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    // S03-01: the rail's sections, in order, each with the controls listed for it (as named for a screen reader).
+    const LISTED = {
+      general: ['Server name', 'Sign-in page message', 'Default theme', "Ask who's watching after"],
+      https: ['Use Tailscale (recommended)', 'Use Atomix’s own certificate', 'Off', 'Copy', 'HTTPS port', 'Save port'],
+      metadata: ['TMDB API key', 'Test key', 'Language', 'Age ratings from'],
+      playback: ['Convert video when needed', 'Hardware acceleration', 'CPU encoder speed', 'Max simultaneous conversions', 'Max software conversion height', 'Default quality for everyone', 'VAAPI device'],
+      casting: ['Enable casting', 'Address the TV uses', 'Remove', 'Find devices again', 'Add a device by address…'],
+      tasks: ['Rescan every (minutes)', 'Sync connected servers every (hours)', 'Check podcast feeds every (hours)', 'Picture cache (MB)', 'Seek-bar previews', 'Make preview clips for cards', 'Find TV intros, recaps and credits', 'Use shared skip times from TheIntroDB'],
+      extras: ['Online trailers', 'Online lyrics', 'Make an API account at last.fm', 'API key', 'Shared secret'],
+      signin: ['Quick Connect'],
+      downloads: ['Allow downloads', 'Folder for prepared copies', 'Keep prepared copies under (GB)', 'Default quality', 'Downloads last offline (days)', 'Space per device (GB)'],
+      arr: ['Copy address', 'Make a new address', 'Request address', 'Save request address'],
+      home: ['Arrange the household’s Home', 'Add a web app'],
+    };
+    // Each web app's own buttons, or its "…" where they are folded.
+    const webApps = (names) => ['Router', 'Homework help'].flatMap((x) => (names.includes(`More options for ${x}`) ? [`More options for ${x}`] : [`Edit ${x}`, `Remove from Home ${x}`]));
+    const NEW_HINTS = {
+      'Server name': 'Shown on the sign-in page and to casting devices.',
+      'Sign-in page message': 'A line under the sign-in form, for example who to ask for an account.',
+      'Default quality for everyone': 'Each profile can choose its own in Profile → Playback.',
+      'Default quality': 'The quality new downloads are prepared in. Each download can choose another.',
+      'Space per device (GB)': 'The most one device can keep for offline viewing.',
+      'API key': 'From your Last.fm API account. Lets profiles scrobble what they play.',
+      'Shared secret': 'Shown next to the API key on Last.fm.',
+    };
+    const rail = await page.locator('main a[data-section]').evaluateAll((l) => l.map((a) => a.dataset.section));
+    ok('S03-01: the rail shows the 11 sections in order', isDeepStrictEqual(rail, Object.keys(LISTED)), rail.join());
+    const given = {};
+    const bare = [];
+    for (const [id, want] of Object.entries(LISTED)) {
+      await section(page, 'server', id);
+      const got = await page.evaluate(() => {
+        const sec = document.querySelector('main section[aria-labelledby="set-sec-title"]');
+        const by = (e, a) => (e.getAttribute(a) || '').split(/\s+/).filter(Boolean).map((x) => document.getElementById(x)?.textContent || '').join(' ');
+        const name = (e) => (by(e, 'aria-labelledby') || e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.textContent || '').trim();
+        const all = [...sec.querySelectorAll('a[href], button, input, select')].filter((e) => e.checkVisibility({ visibilityProperty: true }));
+        return { names: all.map(name), fields: all.filter((e) => e.matches('input, select, [role="radio"]')).map((e) => ({ name: name(e), hint: by(e, 'aria-describedby') || by(e.closest('[role="radiogroup"]') || e, 'aria-describedby') })), own: [...sec.querySelectorAll('[id$="-hint"], .set-row-hint')].map((e) => e.textContent.trim()).filter((x) => x.endsWith('Saves on its own.')).length, words: sec.innerText };
+      });
+      ok(`S03-01: ${id} holds its controls`, isDeepStrictEqual([...got.names].sort(), [...want, ...(id === 'home' ? webApps(got.names) : [])].sort()), got.names.join(' | '));
+      bare.push(...got.fields.filter((f) => !f.hint).map((f) => `${id}: ${f.name}`));
+      for (const f of got.fields) if (f.name in NEW_HINTS) given[f.name] = f.hint;
+      const wantOwn = { https: 2, casting: 1, arr: 2, home: 2 }[id] || 0; // the rows that save on their own
+      ok(`S03-05: ${id}: ${wantOwn || 'no'} row${wantOwn === 1 ? '' : 's'} say "Saves on its own."`, got.own === wantOwn, String(got.own));
+    }
+    ok('S03-05: every form control has a hint', !bare.length, bare.join('; '));
+    ok('S03-05: the seven new hints', isDeepStrictEqual(given, NEW_HINTS), JSON.stringify(given));
+    // An untouched form (Enter in a text field): the body sent equals today's. Every section has been on the page.
+    await section(page, 'server', 'general');
+    ok('untouched: no save bar', !(await page.getByRole('button', { name: 'Save changes', exact: true }).count()));
+    await page.getByLabel('Server name', { exact: true }).press('Enter');
     await sleep(800);
     const body = sentOf(page, 'PUT', /^\/api\/admin\/settings$/).at(-1)?.body;
     if (process.env.RECORD === '1' && body) {
@@ -847,9 +1863,10 @@ for (const theme of desktop('server')) {
     ok('saving the untouched form sends the body recorded from today\'s page', recorded && isDeepStrictEqual(body, recorded), !recorded ? 'no recording: run with RECORD=1' : isDeepStrictEqual(body, recorded) ? '' : JSON.stringify(body));
     await settle(page);
     // Find devices again, and removing a device added by address.
+    await section(page, 'server', 'casting');
     const before = s.requests.length;
     await page.getByRole('button', { name: 'Find devices again', exact: true }).click();
-    ok('Find devices again asks with ?refresh=1 and lists the devices', await until(page, () => /Lounge TV/.test(document.querySelector('main').innerText) && !/Looking for devices…/.test(document.querySelector('main').innerText), null, 4000) && s.requests.slice(before).some((r) => r.path === '/api/cast/devices?refresh=1'));
+    ok('Find devices again asks with ?refresh=1 and lists the devices', await until(page, () => /Lounge TV/.test(document.querySelector('main').innerText) && !/Looking for devices/.test(document.querySelector('main').innerText), null, 4000) && s.requests.slice(before).some((r) => r.path === '/api/cast/devices?refresh=1'));
     const n = await toastCount(page);
     await page.locator("xpath=//main//button[normalize-space(.)='Remove'][contains(.., 'Bedroom TV')]").click();
     const ask = dialog(page, 'Remove Bedroom TV from cast devices?');
@@ -857,6 +1874,7 @@ for (const theme of desktop('server')) {
     await ask.getByRole('button', { name: 'Remove from cast devices', exact: true }).click();
     ok('Remove sends DELETE /api/cast/devices/manual%3A10.0.0.41 and toasts "Bedroom TV removed from cast devices"', (await toastSince(page, n, 'Bedroom TV removed from cast devices')) && sentOf(page, 'DELETE', /^\/api\/cast\/devices\/manual(%3A|:)10\.0\.0\.41$/).length === 1, JSON.stringify(page.__sent.map((x) => x.path)));
     await settle(page);
+    await section(page, 'server', 'metadata');
     const n2 = await toastCount(page);
     await page.getByRole('button', { name: 'Test key', exact: true }).click();
     ok('Test key toasts "Key works — found “The Long Road”"', await toastSince(page, n2, 'Key works — found “The Long Road”'));
@@ -870,9 +1888,14 @@ for (const theme of desktop('server')) {
     const name = page.getByLabel('Server name', { exact: true });
     await name.waitFor({ timeout: 10000 });
     await name.fill('Typed while loading');
-    const answered = await until(page, () => /Lounge TV/.test(document.querySelector('main').innerText) && /Secure address:/.test(document.querySelector('main').innerText), null, 8000);
-    await settle(page);
-    ok('typing in Server name survives the cast devices and HTTPS answers', answered && (await name.inputValue()) === 'Typed while loading', `${answered} "${await name.inputValue()}"`);
+    await settle(page, 1800); // both answers in, while General shows
+    const kept = await name.inputValue();
+    await section(page, 'server', 'casting');
+    const lounge = /Lounge TV/.test(await mainText(page));
+    await section(page, 'server', 'https');
+    const secure = /Secure address:/.test(await mainText(page));
+    await section(page, 'server', 'general');
+    ok('S03-07: typing in Server name survives the cast devices and HTTPS answers', lounge && secure && kept === 'Typed while loading' && (await name.inputValue()) === 'Typed while loading', `${lounge} ${secure} "${kept}" "${await name.inputValue()}"`);
     await off1();
     await off2();
 
@@ -883,7 +1906,7 @@ for (const theme of desktop('server')) {
     await login.fill('Typed before saving');
     const r0 = s.requests.length;
     const n3 = await toastCount(page);
-    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     const saved = await toastSince(page, n3, 'Server settings saved');
     await settle(page);
     const asked = s.requests.slice(r0).map((r) => `${r.method} ${r.path}`);
@@ -892,20 +1915,15 @@ for (const theme of desktop('server')) {
     ok('a save toasts "Server settings saved" and keeps what was typed; then GET /api/cast/devices, then GET /api/status, and the brand shows its server name',
       saved && (await login.inputValue()) === 'Typed before saving' && at('PUT /api/admin/settings') >= 0 && at('PUT /api/admin/settings') < at('GET /api/cast/devices') && at('GET /api/cast/devices') < at('GET /api/status') && brand === s.status.serverName,
       `${saved} "${await login.inputValue()}" ${asked.join(', ')} brand "${brand}"`);
-    // Fields changed with no event (a password manager, autofill): the save sends what the fields show, as today's
-    // page read them at submit.
-    {
+    // Filled by a script or a password manager, which say so with either event: sent. (The save reads the store, never the page.)
+    for (const event of ['input', 'change']) {
       await load(page, '#/settings/server');
-      const lyrics = page.getByRole('switch', { name: /^Online lyrics/ });
-      const was = await lyrics.isChecked();
-      await page.getByLabel('Server name', { exact: true }).evaluate((el) => { el.value = 'Filled with no event'; });
-      await page.getByLabel('Default quality for everyone', { exact: true }).evaluate((el) => { el.value = '480'; });
-      await lyrics.evaluate((el) => { el.checked = !el.checked; });
-      const r0 = page.__sent.length;
-      await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+      await page.getByLabel('Server name', { exact: true }).evaluate((el, event) => { el.value = 'Filled'; el.dispatchEvent(new Event(event, { bubbles: true })); }, event);
+      const n = page.__sent.length;
+      await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await until(page, () => window.__toasts.some((t) => t.includes('Server settings saved')), null, 4000);
-      const sent = page.__sent.slice(r0).filter((x) => x.method === 'PUT' && x.path === '/api/admin/settings').at(-1)?.body;
-      ok('fields changed with no event are sent as they show (Server name, Default quality, Online lyrics)', sent?.serverName === 'Filled with no event' && sent?.defaultQuality === '480' && sent?.onlineLyrics === !was, JSON.stringify(sent && { serverName: sent.serverName, defaultQuality: sent.defaultQuality, onlineLyrics: sent.onlineLyrics }));
+      const sent = page.__sent.slice(n).filter((x) => x.method === 'PUT' && x.path === '/api/admin/settings').at(-1)?.body;
+      ok(`a field filled by a script that says so (${event}) is sent`, sent?.serverName === 'Filled', sent?.serverName);
       await settle(page);
     }
     // A failed save says what went wrong, and nothing reaches the console.
@@ -913,7 +1931,7 @@ for (const theme of desktop('server')) {
     const e1 = s.errors.length;
     const offPut = await override(page, '/api/admin/settings', (route) => json(route, { error: 'The database is busy.' }, 500), 'PUT');
     const n4 = await toastCount(page);
-    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await page.getByLabel('Server name', { exact: true }).press('Enter');
     const failedSave = await toastSince(page, n4, "Couldn't save server settings. The database is busy.");
     await sleep(500);
     forgiveNoise(s, e1);
@@ -922,7 +1940,7 @@ for (const theme of desktop('server')) {
 
     // Web apps: Remove asks first, sends the DELETE and reads the list again; Edit → Save reads it again and puts focus
     // on the row's first button.
-    await load(page, '#/settings/server');
+    await load(page, '#/settings/server/home');
     await rowAct(page, 'Router', 'Edit');
     const edit = dialog(page, 'Edit Router');
     await edit.waitFor({ timeout: 4000 });
@@ -956,12 +1974,31 @@ for (const theme of desktop('server')) {
     const name2 = page.getByLabel('Server name', { exact: true });
     const port = page.getByLabel('HTTPS port', { exact: true });
     await name2.fill('Typed while starting');
+    await section(page, 'server', 'https');
     await port.fill('9555');
     const h0 = httpsAsks();
     await sleep(4500);
     const polled = httpsAsks() - h0;
-    ok('while the secure address is starting, the card asks again every 2 s (2 or more in 4.5 s) and Server name keeps what is typed', polled >= 2 && (await name2.inputValue()) === 'Typed while starting', `${polled} asks, "${await name2.inputValue()}"`);
     ok('(new) … and the HTTPS port keeps what is typed', (await port.inputValue()) === '9555', `"${await port.inputValue()}"`);
+    await section(page, 'server', 'general');
+    ok('S03-07: while the secure address is starting, the card asks again every 2 s (2 or more in 4.5 s) and Server name keeps what is typed', polled >= 2 && (await name2.inputValue()) === 'Typed while starting', `${polled} asks, "${await name2.inputValue()}"`);
+    const h9 = httpsAsks();
+    await sleep(4500);
+    ok('… and goes on while another section shows', httpsAsks() - h9 >= 2, `${httpsAsks() - h9}`);
+    await section(page, 'server', 'https');
+    ok('… the typed port still there', (await port.inputValue()) === '9555', `"${await port.inputValue()}"`);
+    // Own saves are the card's: a change of mode shows in the section when it is opened again, and the request address too.
+    await section(page, 'server', 'arr');
+    const request = page.getByLabel('Request address', { exact: true });
+    await request.fill('http://10.9.9.9:5055');
+    await section(page, 'server', 'home');
+    await section(page, 'server', 'arr');
+    const typedRequest = await request.inputValue();
+    const nReq = await toastCount(page);
+    await request.press('Enter');
+    ok('a request address typed is kept over a change of section; Enter saves it alone', typedRequest === 'http://10.9.9.9:5055' && (await toastSince(page, nReq, 'Request address saved')) && isDeepStrictEqual(sentOf(page, 'PUT', /settings$/).at(-1).body, { requestUrl: 'http://10.9.9.9:5055' }), typedRequest);
+    ok('… the save bar counts only the Server name', (await page.locator('main form [role="status"]').first().textContent()) === 'You changed 1 setting in General.', await page.locator('main form [role="status"]').first().textContent());
+    await section(page, 'server', 'https');
     busy = false;
     await sleep(2500);
     const h1 = httpsAsks();
@@ -975,12 +2012,13 @@ for (const theme of desktop('server')) {
     ok('… and stops asking when the page is left', httpsAsks() === h2, `${httpsAsks() - h2} more`);
     await offH();
 
-    // The cards arrive with the page, as before: their first reads start before the web apps are asked for and are not
+    // The cards arrive with the page, each in its section: their first reads start before the web apps are asked for and are not
     // waited for. Here the three card requests are answered first (the cast devices twice: the address hint, then the
-    // list) and /api/admin/web-apps only then; the first frame that shows the Server form (watched with
-    // requestAnimationFrame from before the move) already has the HTTPS card's body, the devices and the webhook address.
+    // list) and /api/admin/web-apps only then; the first frame that shows the section (watched with
+    // requestAnimationFrame from before the move) already has the HTTPS card's body, the devices or the webhook address.
     const cardPaths = ['/api/cast/devices', '/api/admin/https', '/api/admin/arr'];
-    const firstFrame = async ({ hold = null, leave = false } = {}) => {
+    const CARD = { https: '.https-card', casting: '.cast-devices', arr: '.arr-card' };
+    const firstFrame = async ({ at = 'https', hold = null, leave = false } = {}) => {
       await load(page, '#/settings/profile');
       const got = { '/api/cast/devices': 0, '/api/admin/https': 0, '/api/admin/arr': 0 };
       let release;
@@ -1000,28 +2038,27 @@ for (const theme of desktop('server')) {
         await sleep(hold ? 0 : 300);
         return route.fallback();
       }));
-      await page.evaluate(() => {
+      await page.evaluate((sel) => {
         window.__firstFrame = null;
         const look = () => {
-          const card = document.querySelector('main .https-card');
+          const card = document.querySelector(`main ${sel}`);
           if (!card) return requestAnimationFrame(look);
           const text = (sel) => document.querySelector(sel)?.innerText.trim() || '';
           window.__firstFrame = { https: card.querySelector('.stack')?.children.length || 0, devices: text('main .cast-devices'), webhook: text('main .arr-address') };
         };
         requestAnimationFrame(look);
-      });
+      }, CARD[at]);
       if (leave) {
         await page.evaluate(() => { location.hash = '/settings/server'; });
         await sleep(200);
         await hashTo(page, '#/search');
-      } else await hashTo(page, '#/settings/server');
+      } else await hashTo(page, `#/settings/server/${at}`);
       const frame = await page.evaluate(() => window.__firstFrame);
       return { frame, done: async () => { for (const off of offs) await off(); } };
     };
-    {
-      const { frame, done } = await firstFrame();
-      ok('the cards\' answers in before the web apps: the first frame of the Server page has the HTTPS card\'s body, the devices (not "Looking for devices…") and the webhook address',
-        frame && frame.https > 0 && /Lounge TV/.test(frame.devices) && !/Looking for devices…/.test(frame.devices) && /\/api\/hooks\/arr\?key=made-up-webhook-key-0001$/.test(frame.webhook), JSON.stringify(frame));
+    for (const [at, right] of [['https', (f) => f.https > 0], ['casting', (f) => /Lounge TV/.test(f.devices) && !/Looking for devices/.test(f.devices)], ['arr', (f) => /\/api\/hooks\/arr\?key=made-up-webhook-key-0001$/.test(f.webhook)]]) {
+      const { frame, done } = await firstFrame({ at });
+      ok(`the cards' answers in before the web apps: the first frame of ${at} has its card filled in`, frame && right(frame), JSON.stringify(frame));
       await done();
     }
     {
@@ -1031,7 +2068,7 @@ for (const theme of desktop('server')) {
       const { frame, done } = await firstFrame({ hold: { path: '/api/admin/https', until: gate } });
       open();
       const filled = await until(page, () => /Secure address:|This page isn’t secure/.test(document.querySelector('main .https-card')?.innerText || ''), null, 4000);
-      ok('a slow HTTPS answer does not hold the page (the form shows before it, the card fills in when it comes)', frame && frame.https === 0 && /Lounge TV/.test(frame.devices) && filled, `${JSON.stringify(frame)} filled ${filled}`);
+      ok('a slow HTTPS answer does not hold the page (the form shows before it, the card fills in when it comes)', frame && frame.https === 0 && filled, `${JSON.stringify(frame)} filled ${filled}`);
       await done();
     }
     {
@@ -1052,7 +2089,8 @@ for (const theme of desktop('server')) {
 
     // The cards that load themselves shrug off a failed or odd answer: the form is drawn and nothing reaches the console.
     const odd = [
-      ['/api/cast/devices', '500', ANSWERS[500][0], "Couldn't look for cast devices. The database is busy."],
+      ['/api/cast/devices', '500', ANSWERS[500][0], 'The database is busy. Trying again is safe.'],
+      ['/api/cast/devices', 'network', ANSWERS.network[0], "The server didn't answer. Check that Atomix is still running, then try again."],
       ['/api/cast/devices', 'null', ANSWERS.null[0], null],
       ['/api/admin/https', 'null', ANSWERS.null[0], null],
       ['/api/admin/arr', 'null', ANSWERS.null[0], null],
@@ -1060,16 +2098,437 @@ for (const theme of desktop('server')) {
     for (const [path, kind, answer, says] of odd) {
       const e0 = s.errors.length;
       const off = await override(page, path, answer);
-      await load(page, '#/settings/server');
-      const drawn = await page.getByRole('button', { name: 'Save settings', exact: true }).isVisible().catch(() => false);
-      const said = !says || (await panel(page, 'Casting').locator('.cast-devices .error-text').innerText().catch(() => '')) === says;
+      await load(page, '#/settings/server/casting');
+      const drawn = await page.getByLabel('Address the TV uses', { exact: true }).isVisible().catch(() => false);
+      const list = page.locator('main .cast-devices');
+      const said = !says || ((await list.getByRole('heading', { name: "Couldn't look for devices", exact: true }).isVisible().catch(() => false)) && (await list.locator('p').innerText().catch(() => '')) === says && (await list.getByRole('button', { name: 'Try again', exact: true }).isVisible()));
+      if (kind === '500') {
+        const r0 = s.requests.length;
+        await press(list.getByRole('button', { name: 'Try again', exact: true }));
+        ok('… Try again searches the network again, the focus on Find devices again', (await until(page, () => document.activeElement.textContent.trim() === 'Find devices again')) && s.requests.slice(r0).some((r) => r.path === '/api/cast/devices?refresh=1'), await focusText(page));
+        await settle(page);
+      }
       await sleep(300);
       forgiveNoise(s, e0);
       const errs = s.errors.slice(e0).map((e) => e.split('\n')[0]);
-      ok(`${kind === 'null' ? '(new) ' : ''}${path} answered ${kind}: the form is drawn${says ? `, the Devices list says "${says}"` : ''}, nothing in the console`, drawn && said && !errs.length, `drawn ${drawn}, said ${said}, errors: ${errs.join(' | ') || 'none'}`);
+      ok(`${kind !== '500' ? '(new) ' : ''}${path} answered ${kind}: the form is drawn${says ? `, the Devices list says "Couldn't look for devices", "${says}" and offers Try again` : ''}, nothing in the console`, drawn && said && !errs.length, `drawn ${drawn}, said ${said}, errors: ${errs.join(' | ') || 'none'}`);
       await off();
     }
   });
+}
+
+/** Keep editing however the address left: the history as it was with the Navigation API (`api`); without it, the page and its edits kept. */
+async function historyChecks(s, ok, api = true) {
+  const { page } = s;
+  const S = '#/settings/server/general';
+  const name = page.getByLabel('Server name', { exact: true });
+  const ask = dialog(page, 'Discard 1 unsaved change?');
+  const index = () => page.evaluate(() => window.navigation?.currentEntry.index);
+  const visit = async (...hashes) => {
+    await load(page, hashes[0]);
+    for (const h of hashes.slice(1)) await hashTo(page, h);
+  };
+  const cases = [
+    ['a link', ['#/settings/users', S], null, (p) => p.evaluate(() => { location.hash = '/settings/libraries'; }), '#/settings/users'],
+    ['a link to the page it came from', ['#/lists', '#/settings/users', S], null, (p) => p.evaluate(() => { location.hash = '/settings/users'; }), '#/settings/users', '#/lists'],
+    ['Back', ['#/lists', '#/settings/users', S], null, (p) => p.evaluate(() => history.back()), '#/settings/users', '#/lists'],
+    ['reloaded, then Back', ['#/lists', '#/settings/users', S], 'reload', (p) => p.evaluate(() => history.back()), '#/settings/users', '#/lists'],
+    ['reloaded, then Back to the first page of the tab', ['#/settings/users', S], 'reload', (p) => p.evaluate(() => history.back()), '#/settings/users'],
+    ['two entries back', ['#/lists', '#/settings/users', S], null, (p) => p.evaluate(() => history.go(-2)), '#/settings/users', '#/lists'],
+    ['Forward', ['#/settings/users', S, '#/lists'], 'back', (p) => p.evaluate(() => history.forward()), '#/settings/users'],
+    ['an address replaced', ['#/settings/users', S], null, (p) => p.evaluate(async () => (await import('/js/app.js')).navigate('#/lists', { replace: true })), '#/settings/users'],
+  ];
+  for (const [what, way, before, leave, ...backs] of cases) {
+    await page.goto('about:blank');
+    await visit(...way);
+    if (before === 'reload') {
+      await page.reload();
+      await name.waitFor({ timeout: 10000 });
+      await settle(page);
+    }
+    if (before === 'back') {
+      await markPage(page);
+      await page.evaluate(() => history.back());
+      await pageChanged(page);
+      await settle(page);
+    }
+    await name.fill('Edited');
+    const was = await index();
+    for (let round = 1; round <= (api ? 2 : 1); round++) { // twice: nothing is left over from the first
+      await leave(page);
+      const asked = await ask.waitFor({ timeout: 3000 }).then(() => true, () => false);
+      if (asked) await ask.getByRole('button', { name: 'Keep editing', exact: true }).click();
+      await until(page, (h) => location.hash === h && !document.querySelector('dialog[open]'), S, 3000);
+      await sleep(250);
+      const now = await page.evaluate(() => ({ hash: location.hash, index: window.navigation?.currentEntry.index, open: document.querySelectorAll('dialog[open]').length }));
+      ok(`${what}, Keep editing (${round}): asked, the address and the edit back${api ? ', the same history entry' : ''}`, asked && now.hash === S && !now.open && (await name.inputValue().catch(() => null)) === 'Edited' && (!api || now.index === was), `asked ${asked} ${JSON.stringify(now)} was ${was}`);
+    }
+    if (!api) continue;
+    await page.getByRole('button', { name: 'Undo changes', exact: true }).click();
+    for (const to of backs) {
+      await page.evaluate(() => history.back());
+      ok(`${what}: … then Back: ${to}`, await until(page, (h) => location.hash === h, to, 3000), await hashNow(page));
+      await settle(page);
+    }
+  }
+  if (!api) return;
+  // A save on its way when the person leaves: it closes the question once it is in; a failed one leaves it.
+  await visit('#/settings/users', S);
+  let release;
+  let gate = new Promise((r) => (release = r));
+  let fails = false;
+  const off = await override(page, '/api/admin/settings', async (route) => { await gate; return fails ? json(route, { error: 'The database is busy.' }, 500) : route.fallback(); }, 'PUT');
+  await name.fill('Edited');
+  await name.press('Enter');
+  await page.evaluate(() => { location.hash = '/lists'; });
+  const asked = await ask.waitFor({ timeout: 3000 }).then(() => true, () => false);
+  release();
+  ok('leaving while it saves: asked; saved, the question closes and the person goes on', asked && (await until(page, () => !document.querySelector('dialog[open]') && location.hash === '#/lists' && !document.querySelector('.server-form'))), await hashNow(page));
+  await settle(page);
+  await visit('#/settings/users', S);
+  fails = true;
+  gate = new Promise((r) => (release = r));
+  await name.fill('Edited');
+  await name.press('Enter');
+  await page.evaluate(() => { location.hash = '/lists'; });
+  await ask.waitFor({ timeout: 3000 }).catch(() => {});
+  release();
+  await sleep(500);
+  ok('… the save fails: the question stays', (await ask.count()) === 1);
+  await ask.getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await until(page, (h) => location.hash === h, S);
+  ok('… and the edit', (await name.inputValue()) === 'Edited');
+  await off();
+  // Discard with the address already on its way into the tab again: nothing discarded, and leaving is still asked.
+  await page.evaluate(() => { location.hash = '/lists'; });
+  await ask.waitFor({ timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => {
+    location.hash = '/settings/server/downloads';
+    [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Discard changes').click();
+  });
+  await until(page, () => document.querySelector('#set-sec-title')?.textContent === 'Downloads');
+  await sleep(300);
+  await page.evaluate(() => { location.hash = '/lists'; });
+  ok('Discard as the address comes back into the tab: the edits kept, leaving asked again', await ask.waitFor({ timeout: 3000 }).then(() => true, () => false));
+  await ask.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await until(page, () => !document.querySelector('.server-form'));
+  // A refused save's way to its field, overtaken: the field is not pointed at later.
+  await load(page, '#/settings/server/tasks');
+  await page.getByLabel('Rescan every (minutes)', { exact: true }).fill('99999');
+  await section(page, 'server', 'general');
+  await page.evaluate(() => {
+    document.querySelector('.server-form').requestSubmit();
+    location.hash = '/settings/server/general';
+  });
+  await sleep(400);
+  const here = await page.evaluate(() => document.querySelector('#set-sec-title').textContent);
+  await railItem(page, 'tasks').focus();
+  await page.keyboard.press('Enter');
+  await until(page, () => document.querySelector('#set-sec-title')?.textContent === 'Background tasks');
+  await sleep(300);
+  ok('a refused save overtaken by another address: opening the field\'s section later takes no focus', here === 'General' && (await isFocused(railItem(page, 'tasks'))), `${here} ${await focusText(page)}`);
+}
+
+// ---------------- savebar (S03-03, S03-04): every row of screens/03's save bar table, and leaving with changes (ruling 2a) ----------------
+for (const theme of desktop('savebar')) {
+  await leg('savebar', theme, { allow: NETWORK_NOISE }, async (s, ok) => {
+    const { page } = s;
+    const save = page.getByRole('button', { name: 'Save changes', exact: true });
+    const undo = page.getByRole('button', { name: 'Undo changes', exact: true });
+    const name = page.getByLabel('Server name', { exact: true });
+    const said = () => page.evaluate(() => document.querySelector('main form [role="status"]')?.textContent);
+    const says = (text) => until(page, (t) => document.querySelector('main form [role="status"]')?.textContent === t, text, 2000);
+    const shows = () => save.isVisible();
+    const puts = () => sentOf(page, 'PUT', /^\/api\/admin\/settings$/);
+    const heading = () => page.evaluate(() => document.activeElement?.id === 'set-sec-title');
+    await load(page, '#/settings/server/general');
+    const loaded = await name.inputValue();
+    ok('nothing changed: no bar, nothing to press, nothing said', !(await shows()) && !(await undo.count()) && (await said()) === '');
+    await name.fill(`  ${loaded}  `);
+    ok('… spaces the save trims away are no change', !(await shows()));
+    await name.fill('Kitchen');
+    ok('a field changed: "You changed 1 setting in General."', (await says('You changed 1 setting in General.')) && (await shows()), await said());
+    await sleep(400);
+    const look = await page.evaluate(() => {
+      const bar = document.querySelector('.save-bar');
+      const cs = getComputedStyle(bar);
+      const probe = document.createElement('i');
+      probe.style.background = 'var(--surface-2)';
+      document.body.append(probe);
+      const want = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const r = bar.getBoundingClientRect();
+      return { want, image: cs.backgroundImage, base: cs.backgroundColor, blur: cs.backdropFilter, top: document.elementFromPoint(r.left + 8, r.top + 8)?.closest('.save-bar') === bar, status: Boolean(bar.querySelector('[role="status"]')) };
+    });
+    ok('… said politely (role="status"), on a solid --surface-2, no blur under it', look.status && look.top && look.blur === 'none' && look.image.includes(look.want) && !/rgba|\//.test(look.base) && look.want !== 'rgba(0, 0, 0, 0)', JSON.stringify(look));
+    await name.fill(loaded);
+    ok('changed back to what was loaded: the bar goes', (await says('')) && !(await shows()));
+    // Over sections.
+    await name.fill('Kitchen');
+    await page.getByLabel('Sign-in page message', { exact: true }).fill('Hello');
+    const r0 = s.requests.length;
+    await section(page, 'server', 'downloads');
+    ok('S03-04: another section: still counted, its own fields as loaded', (await says('You changed 2 settings in General.')) && (await page.locator('input[name="downloadDeviceGb"]').inputValue()) === '16', await said());
+    await page.locator('input[name="downloadDeviceGb"]').fill('20');
+    ok('changes in two sections: "… in General and Downloads."', await says('You changed 3 settings in General and Downloads.'), await said());
+    await section(page, 'server', 'signin');
+    await press(page.getByRole('switch', { name: 'Quick Connect', exact: true }), 'Space');
+    ok('… in three', await says('You changed 4 settings in General, Signing in and Downloads.'), await said());
+    await section(page, 'server', 'playback');
+    await page.getByLabel('CPU encoder speed', { exact: true }).selectOption('fast');
+    ok('… past three: two names and how many more', await says('You changed 5 settings in General, Playback and transcoding and 2 more.'), await said());
+    ok('… the sections switched asked the server nothing', !s.requests.slice(r0).some((r) => r.path !== '/api/cast/sessions/current'), s.requests.slice(r0).map((r) => r.path).join());
+    for (const x of SECTIONS.server) await section(page, 'server', x.id);
+    await section(page, 'server', 'playback');
+    const list = await page.getByLabel('CPU encoder speed', { exact: true }).inputValue();
+    await section(page, 'server', 'signin');
+    const flipped = await page.getByRole('switch', { name: 'Quick Connect', exact: true }).isChecked();
+    await section(page, 'server', 'general');
+    ok('S03-04: every section visited: all the values still there', (await name.inputValue()) === 'Kitchen' && list === 'fast' && flipped === false, `${await name.inputValue()} ${list} ${flipped}`);
+    // Undo.
+    await undo.click();
+    ok('Undo changes: the loaded values, the bar gone, the focus on the heading', (await name.inputValue()) === loaded && !(await shows()) && (await heading()), `${await name.inputValue()} ${await focusText(page)}`);
+    await page.keyboard.press('ArrowDown');
+    ok('… Down from there: the section\'s first control', await isFocused(name), await focusText(page));
+    await section(page, 'server', 'signin');
+    const off = await page.getByRole('switch', { name: 'Quick Connect', exact: true }).isChecked();
+    await press(page.getByRole('switch', { name: 'Quick Connect', exact: true }), 'Space');
+    await undo.click();
+    ok('… a switch too, flipped while it shows', off === true && (await page.getByRole('switch', { name: 'Quick Connect', exact: true }).isChecked()) === true);
+    // Saving: both disabled, Save loading and as wide; then the bar goes and the focus is on the heading (it had it).
+    await section(page, 'server', 'general');
+    await name.fill('Saved name');
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const offSlow = await override(page, '/api/admin/settings', async (route) => { await gate; return route.fallback(); }, 'PUT');
+    const width = () => save.evaluate((e) => Math.round(e.getBoundingClientRect().width * 10));
+    const wide = await width();
+    const n = await toastCount(page);
+    await save.focus();
+    await page.keyboard.press('Enter');
+    await until(page, () => document.querySelector('.save-bar [aria-busy="true"]'));
+    const during = await page.evaluate(() => { const [u, b] = document.querySelectorAll('.save-bar button'); return { undo: u.disabled, save: b.getAttribute('aria-disabled'), busy: b.getAttribute('aria-busy'), ring: Boolean(b.querySelector('.btn-spinner')) }; });
+    ok('saving: Undo disabled, Save aria-busy with its ring, as wide as before, the focus still on it', during.undo && during.save === 'true' && during.busy === 'true' && during.ring && (await width()) === wide && (await isFocused(save)), JSON.stringify(during));
+    await page.keyboard.press('Enter');
+    await name.press('Enter');
+    await save.focus();
+    release();
+    ok('saved: "Server settings saved", the bar goes, the focus (it was in the bar) on the heading', (await toastSince(page, n, 'Server settings saved')) && (await until(page, () => !document.querySelector('.save-bar'))) && (await heading()) && (await name.inputValue()) === 'Saved name', await focusText(page));
+    ok('… one PUT, every field in it', puts().length === 1 && puts()[0].body.serverName === 'Saved name' && puts()[0].body.downloadDeviceGb === 16 && Object.keys(puts()[0].body).length === 35, JSON.stringify(puts().map((p) => p.body.serverName)));
+    await offSlow();
+    await settle(page);
+    ok('… and it is what is loaded now: typing the first name back is a change', (await name.fill(loaded), await says('You changed 1 setting in General.')));
+    // Enter in a text field saves; the focus stays there. S03-04: the body.
+    await section(page, 'server', 'metadata');
+    await page.getByLabel('Language', { exact: true }).fill('fr-FR');
+    await page.getByLabel('Language', { exact: true }).press('Enter');
+    await until(page, () => !document.querySelector('.save-bar'));
+    const recorded = JSON.parse(fs.readFileSync(PAYLOAD, 'utf8'));
+    ok('Enter in a text field saves; the focus stays in it; an untouched field in a section not visited is sent unchanged', (await isFocused(page.getByLabel('Language', { exact: true }))) && isDeepStrictEqual(puts().at(-1).body, { ...recorded, serverName: loaded, metadataLanguage: 'fr-FR' }), await focusText(page));
+    await settle(page);
+    // A failed save.
+    await page.getByLabel('Language', { exact: true }).fill('de-DE');
+    const offPut = await override(page, '/api/admin/settings', (route) => json(route, { error: 'The database is busy.' }, 500), 'PUT');
+    const n2 = await toastCount(page);
+    await save.click();
+    ok('a failed save: the toast, the values and the bar stay, Save can be pressed again', (await toastSince(page, n2, "Couldn't save server settings. The database is busy.")) && (await shows()) && (await page.getByLabel('Language', { exact: true }).inputValue()) === 'de-DE' && (await until(page, () => !document.querySelector('.save-bar [aria-busy]'))));
+    await offPut();
+    // With the remote: Down from the last row to the bar, Up back; the rows below the screen come before it.
+    await page.evaluate(PAGE_KEYS);
+    await section(page, 'server', 'playback');
+    const last = page.getByLabel('VAAPI device', { exact: true });
+    await last.focus();
+    await key(page, 'ArrowDown');
+    const onBar = await page.evaluate(() => Boolean(document.activeElement.closest('.save-bar')));
+    await key(page, 'ArrowUp');
+    ok('Down from the last row: the save bar; Up: the last row', onBar && (await isFocused(last)), await focusText(page));
+    await section(page, 'server', 'tasks');
+    await page.setViewportSize({ width: 1366, height: 520 });
+    const walked = [];
+    await page.getByLabel('Rescan every (minutes)', { exact: true }).focus();
+    const covered = [];
+    for (let i = 0; i < 8; i++) {
+      walked.push(await page.evaluate(() => (document.activeElement.closest('.save-bar') ? 'bar' : 'row')));
+      const r = await page.evaluate(() => ({ bottom: document.activeElement.getBoundingClientRect().bottom, bar: document.querySelector('.save-bar').getBoundingClientRect().top, in: Boolean(document.activeElement.closest('.save-bar')) }));
+      if (!r.in && r.bottom > r.bar + 0.5) covered.push(`${i}: ${Math.round(r.bottom)} > ${Math.round(r.bar)}`);
+      await key(page, 'ArrowDown');
+      await sleep(250);
+    }
+    ok('a low window: Down goes through all 8 rows before the bar, none under it', walked.join() === Array(8).fill('row').join() && !covered.length && (await page.evaluate(() => Boolean(document.activeElement.closest('.save-bar')))), `${walked.join()} ${covered.join('; ')}`);
+    await key(page, 'ArrowLeft');
+    ok('Left from the bar\'s first button: the rail\'s current item; Right comes back to it', (await at(page)).rail === 'tasks' && ((await key(page, 'ArrowRight')), await isFocused(undo)), await focusText(page));
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await undo.click();
+    await settle(page);
+  });
+
+  await leg('savebar: leaving', theme, { allow: NETWORK_NOISE }, async (s, ok) => {
+    const { page } = s;
+    const name = page.getByLabel('Server name', { exact: true });
+    const ask = (n = 1) => dialog(page, n === 1 ? 'Discard 1 unsaved change?' : `Discard ${n} unsaved changes?`);
+    const asked = (n) => ask(n).waitFor({ timeout: 3000 }).then(() => true, () => false);
+    const closed = () => until(page, () => !document.querySelector('dialog[open]'), null, 3000);
+    const keep = () => ask().getByRole('button', { name: 'Keep editing', exact: true });
+    const discard = () => ask().getByRole('button', { name: 'Discard changes', exact: true });
+    const still = async () => (await hashNow(page)) === '#/settings/server/general' && (await name.inputValue().catch(() => null)) === 'Edited';
+      const go = (hash) => page.evaluate((h) => { location.hash = h; }, hash.slice(1));
+    const edit = async () => {
+      await load(page, '#/settings/users');
+      await hashTo(page, '#/settings/server/general');
+      await name.fill('Edited');
+    };
+    const ways = [
+      ['a tab', () => tabBar(page).getByRole('link', { name: 'Libraries', exact: true }).click(), '#/settings/libraries'],
+      ['the menu', () => page.locator('#nav [data-nav="home"]').first().evaluate((a) => a.click()), '#/'],
+      ['a link to another profile', () => page.locator('#nav a[href="#/profiles"]').first().evaluate((a) => a.click()), '#/profiles'],
+      ['a page the app opens itself', () => page.evaluate(async () => (await import('/js/app.js')).navigate('#/search?q=x')), '#/search?q=x'],
+      ['an address replaced', () => page.evaluate(async () => (await import('/js/app.js')).navigate('#/settings/activity', { replace: true })), '#/settings/activity'],
+      ["the browser's Back", () => page.goBack(), '#/settings/users'],
+      ["the remote's Back", () => page.evaluate(() => { document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'GoBack', bubbles: true, cancelable: true })); }), '#/settings/users'],
+    ];
+    for (const [what, leave, to] of ways) {
+      await edit();
+      await page.evaluate(() => (document.querySelector('main section[aria-labelledby]').__mark = true));
+      await leave();
+      const is = await asked();
+      ok(`${what}: "Discard 1 unsaved change?", the danger button solid, the focus on Keep editing`, is && (await isFocused(keep())) && (await discard().evaluate((b) => b.classList.contains('btn-danger-solid'))), `${is} ${await focusText(page)}`);
+      if (!is) continue;
+      await keep().click();
+      await closed();
+      await sleep(300);
+      const now = await page.evaluate(() => ({ mark: Boolean(document.querySelector('main section[aria-labelledby]')?.__mark), body: document.activeElement === document.body && !document.activeElement.matches('main *') }));
+      ok(`${what}, Keep editing: the address back, the value there, the same page`, (await still()) && now.mark, `${await hashNow(page)} ${JSON.stringify(now)}`);
+      ok(`${what}: … and not asked twice`, !(await page.locator('dialog[open]').count()));
+      await page.evaluate(() => document.querySelector('main section[aria-labelledby] input').focus());
+      await leave();
+      await asked();
+      await markPage(page);
+      await discard().click();
+      await pageChanged(page);
+      await settle(page);
+      ok(`${what}, Discard changes: on to ${to}`, (await hashNow(page)) === to && !(await page.locator('dialog[open]').count()), await hashNow(page));
+      if (to === '#/profiles') continue;
+      await hashTo(page, '#/settings/server/general');
+      ok(`${what}: … nothing of it left, nothing saved`, (await name.inputValue()) !== 'Edited' && !sentOf(page, 'PUT', /settings$/).length, await name.inputValue());
+    }
+    // The history after Keep editing.
+    await load(page, '#/settings/users');
+    await hashTo(page, '#/settings/dashboard');
+    await hashTo(page, '#/settings/server/general');
+    await name.fill('Edited');
+    await go('#/search');
+    await asked();
+    await keep().click();
+    await closed();
+    await until(page, () => location.hash === '#/settings/server/general');
+    await sleep(200);
+    await page.goBack();
+    ok('Keep editing after a link, then Back: the page before (asked again, for that)', (await asked()) && (await hashNow(page)) === '#/settings/dashboard', await hashNow(page));
+    await keep().click();
+    await closed();
+    await sleep(200);
+    ok('… Keep editing after Back puts the address back', await still(), await hashNow(page));
+    await historyChecks(s, ok);
+    // Rapid Backs, and an address that comes back while it asks: one question.
+    await load(page, '#/settings/activity');
+    await hashTo(page, '#/settings/users');
+    await hashTo(page, '#/settings/server/general');
+    await name.fill('Edited');
+    await go('#/search');
+    await asked();
+    await page.goBack();
+    ok('Back while it asks, to the page itself: the question closes, the value there', (await closed()) && (await sleep(200), await still()), await hashNow(page));
+    await page.evaluate(() => { history.back(); history.back(); });
+    await sleep(600);
+    ok('two Backs at once: one question', (await page.locator('dialog[open]').count()) === 1, String(await page.locator('dialog[open]').count()));
+    await page.keyboard.press('Escape');
+    await closed();
+    await sleep(300);
+    ok('… Escape keeps editing', (await still()) && !(await page.locator('dialog[open]').count()), await hashNow(page));
+    // In the tab: never asked.
+    await hashTo(page, '#/settings/server/downloads', { wait: false });
+    await until(page, () => document.querySelector('#set-sec-title').textContent === 'Downloads');
+    await page.goBack();
+    await until(page, () => document.querySelector('#set-sec-title').textContent === 'General');
+    ok('sections of the tab, and Back between them: not asked', !(await page.locator('dialog[open]').count()) && (await still()));
+    // A redraw of the page (refreshView).
+    await page.evaluate(() => { import('/js/app.js').then((m) => m.refreshView()); });
+    ok('the page drawn again: asked', await asked());
+    await keep().click();
+    await closed();
+    ok('… Keep editing: the value there', await still());
+    // Another dialog open when the browser goes Back.
+    await page.evaluate(() => { const d = document.createElement('dialog'); d.id = 'probe-dialog'; document.body.append(d); d.showModal(); });
+    await go('#/search');
+    ok('a dialog that is open closes; the question is the only one', (await asked()) && (await page.locator('dialog[open]').count()) === 1);
+    // With the remote: Keep editing goes back to the control that was being changed.
+    await page.keyboard.press('Enter');
+    await closed();
+    await name.focus();
+    await page.keyboard.press('Tab');
+    const tabLink = tabBar(page).getByRole('link', { name: 'Libraries', exact: true });
+    await tabLink.focus();
+    await page.keyboard.press('Enter');
+    await asked();
+    await page.keyboard.press('Enter'); // Keep editing has the focus
+    await closed();
+    ok('with the remote, Keep editing: back to the control last used in the section', await isFocused(page.getByLabel('Sign-in page message', { exact: true })), await focusText(page));
+    // Nothing unsaved: not asked; saved: not asked.
+    await page.getByRole('button', { name: 'Undo changes', exact: true }).click();
+    await go('#/settings/users');
+    await until(page, () => /^Users/.test(document.title));
+    ok('nothing unsaved: not asked', !(await page.locator('dialog[open]').count()) && (await hashNow(page)) === '#/settings/users');
+    // Who may never be asked: the picker after idle time, a session that ended, signing out.
+    for (const [what, act, gone] of [
+      ['the profile is asked for again (428)', () => page.evaluate(async () => { const { api } = await import('/js/api.js'); return api.get('/api/probe-428').catch(() => {}); }), () => document.body.dataset.view === 'auth'],
+      ['the session ended (401)', () => page.evaluate(async () => { const { api } = await import('/js/api.js'); return api.get('/api/probe-401').catch(() => {}); }), () => document.body.dataset.view === 'auth' && !document.body.classList.contains('signed-in')],
+      ['signing out', () => page.evaluate(async () => (await import('/js/app.js')).signOut()), () => document.body.dataset.view === 'auth' && !document.body.classList.contains('signed-in')],
+    ]) {
+      const offs = [];
+      for (const [p, status, body] of [['/api/probe-428', 428, { error: 'Choose a profile', details: { code: 'PROFILE_REQUIRED' } }], ['/api/probe-401', 401, { error: 'Sign in' }]]) offs.push(await override(page, p, (route) => json(route, body, status)));
+      const offOut = await override(page, '/api/auth/logout', (route) => json(route, {}), 'POST');
+      await edit();
+      await act();
+      const left = await until(page, gone, null, 4000);
+      ok(`${what}: goes on, not asked`, left && !(await page.locator('dialog[open]').count()), `${left}`);
+      for (const off of offs) await off();
+      await offOut();
+      await page.goto('about:blank');
+    }
+  });
+
+  // Without the Navigation API: the address comes back by replacing, and the edits with it.
+  await leg('savebar: leaving, no Navigation API', theme, { allow: NETWORK_NOISE }, async (s, ok) => {
+    await s.page.addInitScript(() => { Object.defineProperty(window, 'navigation', { value: undefined, configurable: true }); });
+    await historyChecks(s, ok, false);
+  });
+
+  if (theme === THEMES[0]) {
+    await leg('savebar: phone', theme, { width: 390, height: 844, phone: true, allow: NETWORK_NOISE }, async (s, ok) => {
+      const { page } = s;
+      await load(page, '#/settings/server');
+      await page.locator('main a[data-section="general"]').tap();
+      const name = page.getByLabel('Server name', { exact: true });
+      await name.waitFor({ timeout: 4000 });
+      await name.fill('Edited');
+      ok('phone: the bar shows over the section', await page.getByRole('button', { name: 'Save changes', exact: true }).isVisible());
+      await page.locator('main a', { hasText: '‹' }).tap();
+      await until(page, () => document.querySelectorAll('main a[data-section]').length > 0);
+      ok('phone: Back to the list is not asked; no bar on the list', !(await page.locator('dialog[open]').count()) && !(await page.getByRole('button', { name: 'Save changes', exact: true }).isVisible().catch(() => false)));
+      await page.locator('main a[data-section="downloads"]').tap();
+      await until(page, () => document.querySelector('#set-sec-title').textContent === 'Downloads');
+      ok('phone: in another section the change still counts', (await page.evaluate(() => document.querySelector('main form [role="status"]').textContent)) === 'You changed 1 setting in General.');
+      await page.locator('main a', { hasText: '‹' }).tap();
+      await until(page, () => document.querySelectorAll('main a[data-section]').length > 0);
+      await tabBar(page).getByRole('link', { name: 'Users', exact: true }).tap();
+      const ask = dialog(page, 'Discard 1 unsaved change?');
+      ok('phone: leaving from the list is asked', await ask.waitFor({ timeout: 3000 }).then(() => true, () => false));
+      await ask.getByRole('button', { name: 'Keep editing', exact: true }).tap();
+      await until(page, () => location.hash === '#/settings/server');
+      await page.locator('main a[data-section="general"]').tap();
+      ok('phone: kept: the value is there', await until(page, () => [...document.querySelectorAll('main input')].some((i) => i.value === 'Edited')));
+    });
+  }
 }
 
 // ---------------- live ----------------
@@ -1452,8 +2911,8 @@ for (const theme of desktop('fail')) {
     // The cards that load themselves, answered null or {}: the page stays, the card keeps what it shows and says nothing
     // new (no JavaScript error's words), the other cards draw, and still do after a redraw (a pref saved on Profile, the
     // 5-second refresh on the Dashboard); nothing in the console.
-    const OTHERS = {
-      profile: [['Stats', 'hours watched'], ['Apps', 'Symfonium on my phone'], ['Scrobbling', 'ListenBrainz']],
+    const OTHERS = { // what else shows on the same page (Profile: in the same section)
+      profile: [['Apps', 'Symfonium on my phone'], ['Scrobbling', 'ListenBrainz']],
       dashboard: [['Library scan', 'Scan all libraries'], ['Now playing', 'The Long Road']],
     };
     const JS_WORDS = /TypeError|is not a function|Cannot read|is not an object|is not iterable|undefined/;
@@ -1464,18 +2923,27 @@ for (const theme of desktop('fail')) {
           await load(page, tab === 'profile' ? '#/settings/users' : '#/settings/profile');
           s.errors.length = 0;
           const off = await override(page, path, (route) => json(route, body));
-          await hashTo(page, `#/settings/${tab}`);
+          await hashTo(page, tab === 'profile' ? `#/settings/profile/${card === 'Stats' ? 'stats' : 'apps'}` : `#/settings/${tab}`);
           const drawn = async () => {
             const text = await mainText(page);
-            const gone = OTHERS[tab].filter(([c, t]) => c !== card && !text.includes(t)).map(([c]) => c);
+            // Stats is alone in its section: its own heading and its choice of range must show (the other cards are looked
+            // for in theirs, below).
+            const gone = card === 'Stats'
+              ? (await page.getByRole('radiogroup', { name: 'Stats for' }).isVisible().catch(() => false)) && (await page.getByRole('heading', { name: 'Stats', level: 2 }).isVisible().catch(() => false)) ? [] : ['Stats itself']
+              : OTHERS[tab].filter(([c, t]) => c !== card && !text.includes(t)).map(([c]) => c);
             return { page: (await tabBar(page).count()) === 1 && !text.includes('Something went wrong'), gone, words: (text.match(JS_WORDS) || [])[0] || null };
           };
           const first = await drawn();
-          const quality = page.getByLabel('Default quality', { exact: true });
-          if (tab === 'profile') await patchOf(page, async () => quality.selectOption((await quality.inputValue()) === '720' ? '480' : '720'));
+          // A pref saved redraws the tab (its control is in another section: saved as that control saves it).
+          if (tab === 'profile') await patchOf(page, () => page.evaluate(async () => { const app = await import('/js/app.js'); await app.updatePrefs({ quality: app.state.profile.prefs.quality === '720' ? '480' : '720' }); }));
           else await sleep(5600);
           await sleep(300);
           const again = await drawn();
+          if (card === 'Stats') {
+            await section(page, 'profile', 'apps');
+            const text = await mainText(page);
+            again.gone.push(...OTHERS.profile.filter(([, t]) => !text.includes(t)).map(([c]) => c));
+          }
           const errs = s.errors.map((e) => e.split('\n')[0]);
           ok(name, first.page && !first.gone.length && !first.words && again.page && !again.gone.length && !again.words && !errs.length,
             `first ${JSON.stringify(first)}, after a redraw ${JSON.stringify(again)}, errors: ${errs.slice(0, 2).join(' | ') || 'none'}`);
@@ -1486,6 +2954,116 @@ for (const theme of desktop('fail')) {
       }
     }
   });
+}
+
+// ---------------- fail, slow: a tab's answer over a second: the frame with a spinner, then the tab or the sentence ----------------
+if (LEGS.includes('fail')) {
+  for (const [theme, opts] of [...THEMES.map((t) => [t, {}]), ['midnight', { width: 390, height: 844, phone: true }]]) {
+    await leg(`slow${opts.phone ? ' phone' : ''}`, theme, { ...opts, allow: NETWORK_NOISE }, async (s, ok) => {
+      const { page } = s;
+      /** A request answered only when release(how) is called: how is 'ok' or a function of the route. */
+      const held = async (path) => {
+        let release;
+        const gate = new Promise((r) => (release = r));
+        const off = await override(page, path, async (route) => { const how = await gate; return how === 'ok' ? route.fallback() : how(route); });
+        return { release, off };
+      };
+      let slowHash = '';
+      const go = (hash) => { slowHash = hash; return page.evaluate((h) => { location.hash = h; }, hash.slice(1)); };
+      const spinning = (label = slowHash.includes('server') ? 'Loading server settings' : 'Loading settings') => until(page, (label) => { const e = [...document.querySelectorAll('main .settings-content [role="status"]')].find((x) => x.textContent.trim() === label); return e?.checkVisibility(); }, label, 4000);
+      const cases = [['#/settings/server/downloads', '/api/admin/settings', 'Allow downloads', 'the server settings', 'Downloads · Server settings'], ['#/settings/users', '/api/users', 'Add person', 'the people', 'Users']];
+      for (const [hash, path, text, what, title] of cases) {
+        const shown = (t) => until(page, (t) => document.querySelector('main .settings-content')?.innerText.includes(t), t);
+        await load(page, '#/settings/profile');
+        let h = await held(path);
+        const t0 = Date.now();
+        await page.evaluate(() => { window.__said = []; const see = () => { const e = document.querySelector('main .settings-content [role="status"]'); if (e && !window.__said.length) window.__said.push(performance.now() - window.__t0); requestAnimationFrame(see); }; window.__t0 = performance.now(); see(); });
+        await go(hash);
+        const label = hash.includes('server') ? 'Loading server settings' : 'Loading settings';
+        ok(`${hash}: a slow answer: the spinner "${label}" in the frame`, await spinning(label));
+        const at = await page.evaluate(() => Math.round(window.__said[0]));
+        ok(`${hash}: … only after a second`, at >= 950 && Date.now() - t0 >= 950, `${at} ms`);
+        const frame = await page.evaluate(() => ({ tabs: document.querySelectorAll('main nav[aria-label="Settings sections"] a').length, rail: document.querySelectorAll('main a[data-section]').length, h2: [...document.querySelectorAll('main h2')].filter((e) => e.checkVisibility()).map((e) => e.textContent).join(), back: Boolean([...document.querySelectorAll('main a')].find((a) => a.textContent.startsWith('‹'))) }));
+        const server = hash.includes('server');
+        ok(`${hash}: … the frame round it, and the title`, (opts.phone && server ? frame.back && !frame.tabs : frame.tabs === 9 && frame.rail === (server ? 11 : 0)) && frame.h2 === (server ? 'Downloads' : '') && (await page.title()).startsWith(`${title} · `), JSON.stringify(frame));
+        if (server) { // a switch while it is on its way: in the frame, nothing asked again
+          const asked = s.requests.length;
+          await go('#/settings/server/casting');
+          ok(`${hash}: … a section switched while it waits`, await until(page, () => document.querySelector('#set-sec-title')?.textContent === 'Casting') && await spinning(label) && !s.requests.slice(asked).some((r) => r.path === path));
+          await go(hash);
+          await until(page, () => document.querySelector('#set-sec-title')?.textContent === 'Downloads');
+        }
+        // Nothing has the focus when the answer comes; with the remote it goes into the content.
+        await page.keyboard.press('ArrowDown');
+        await page.evaluate(() => document.activeElement?.blur?.());
+        h.release('ok');
+        ok(`${hash}: … then the tab`, (await shown(text)) && !(await page.locator('main [role="status"]', { hasText: label }).count()));
+        ok(`${hash}: … the focus on the content's first control`, await until(page, () => document.activeElement?.matches('main .settings-content :is(input, button)'), null, 2000), await focusText(page));
+        await h.off();
+        await settle(page);
+        // A focus that is somewhere stays there.
+        await load(page, '#/settings/profile');
+        h = await held(path);
+        await go(hash);
+        await spinning();
+        const link = (opts.phone && server ? page.locator('main a', { hasText: '‹' }) : tabBar(page).getByRole('link')).first();
+        await link.focus();
+        h.release('ok');
+        await shown(text);
+        ok(`${hash}: … a focus elsewhere stays`, await isFocused(link), await focusText(page));
+        await h.off();
+        await settle(page);
+        // With the remote: the current rail item or tab while there is only the spinner, then the first control (a phone's
+        // section screen starts on Back and stays there); a focus the person has moved stays.
+        for (const touched of [false, true]) {
+          await load(page, '#/settings/profile');
+          await page.keyboard.press('ArrowDown');
+          h = await held(path);
+          await go(hash);
+          await spinning();
+          await sleep(150);
+          const where = () => page.evaluate(() => { const a = document.activeElement; const bar = a.closest('nav[aria-label="Settings sections"]'); return a.dataset.section ? `rail ${a.dataset.section} ${a.getAttribute('aria-current')}` : bar ? `tab ${a.getAttribute('aria-current')}` : a.textContent.startsWith('‹') ? 'back' : a.tagName; });
+          const want = server ? (opts.phone ? 'back' : 'rail downloads page') : 'tab page';
+          const was = await where();
+          ok(`${hash}: … with the remote, while it waits: ${want}`, was === want, was);
+          if (touched) await page.keyboard.press(server ? 'ArrowUp' : 'ArrowLeft');
+          const moved = await page.evaluate(() => (window.__was = document.activeElement) && document.activeElement.textContent);
+          h.release('ok');
+          await shown(text);
+          await sleep(200);
+          const stays = touched || want === 'back';
+          const end = await page.evaluate(() => ({ same: document.activeElement === window.__was, first: document.activeElement === [...(document.querySelector('main .set-sec') || document.querySelector('main .settings-content')).querySelectorAll('a[href], button, input, select, textarea')].find((e) => e.checkVisibility() && !e.closest('[hidden]') && !e.disabled) }));
+          ok(`${hash}: … ${stays ? `a focus ${touched ? 'the person moved' : 'on Back'} stays` : 'then the first control'}`, stays ? end.same : end.first && !end.same, `${moved.slice(0, 20)} ${JSON.stringify(end)} ${await focusText(page)}`);
+          await h.off();
+          await settle(page);
+        }
+        // It fails late: the sentence and Try again in the same place; Try again loads it.
+        await load(page, '#/settings/profile');
+        h = await held(path);
+        await go(hash);
+        await spinning();
+        h.release((route) => json(route, { error: 'The database is busy.' }, 500));
+        const said = await shown(`Couldn't load ${what}`);
+        const place = await page.evaluate(() => { const b = [...document.querySelectorAll('main button')].find((x) => x.textContent.trim() === 'Try again'); return { again: Boolean(b), col: Boolean(b?.closest('#set-sec-title, .set-sec')), rail: document.querySelectorAll('main a[data-section]').length, spin: document.querySelectorAll('main .settings-content [role="status"]').length }; });
+        ok(`${hash}: a slow failure: "Couldn't load ${what}", the server's sentence and Try again where the spinner was`, said && (await mainText(page)).includes('The database is busy. Trying again is safe.') && place.again && !place.spin && place.col === server && (opts.phone || place.rail === (server ? 11 : 0)), JSON.stringify(place));
+        await h.off();
+        await page.getByRole('button', { name: 'Try again', exact: true }).click();
+        ok(`${hash}: … Try again loads it`, await shown(text));
+        // Left while it was on its way: dropped.
+        await load(page, '#/settings/profile');
+        h = await held(path);
+        await go(hash);
+        await spinning();
+        await go('#/settings/plugins');
+        await until(page, () => /Last\.fm|plugin/i.test(document.querySelector('main .settings-content')?.innerText || '') && document.querySelector('main [aria-current="page"][href="#/settings/plugins"]'));
+        const text0 = await mainText(page);
+        h.release((route) => json(route, { error: 'Late.' }, 500));
+        await sleep(600);
+        ok(`${hash}: left while it waits: its answer is dropped`, (await hashNow(page)) === '#/settings/plugins' && !(await mainText(page)).includes('Late.') && (await mainText(page)).slice(0, 80) === text0.slice(0, 80));
+        await h.off();
+      }
+    });
+  }
 }
 
 // ---------------- leaks: 20 visits to every tab, left at once ----------------
@@ -1533,13 +3111,10 @@ for (const theme of desktop('leaks')) {
   });
 }
 
-// ---------------- phone: the chip row keeps the chosen chip in view ----------------
+// ---------------- phone: list, section and Back (S01-05); the chip row keeps the chosen chip in view ----------------
 // First, #/settings/server opened by address (the leg's first load, so a fresh page). Asserted: the row overflows, is
-// scrolled at least 80% of the way to its end, the Server chip's left edge is inside the row and at least 40 px of
-// the chip shows. NOT asserted: the whole chip inside the row. The page centres the chip once, as soon as the row is on
-// the page with a width, which can be before the fonts have widened the chips; on Orbit it then stops short (the
-// Settings page before the move: scrollLeft 668 of 747, the chip's right edge 46 px past the row's, on 12 fresh loads):
-// the font race, the reason compare.mjs masks the row.
+// scrolled at least 80% of the way to its end, and the whole Settings chip is inside it (the page centres the chip as
+// soon as the row has a width, which can be before the fonts have widened the chips, and again once they are in).
 // Then, reached the way a person does, a chip at a time once the page's fonts are in, with view transitions as the
 // browser has them: there the whole chip is inside. useChipInView (public/js/views/settings.js) waits a frame at a
 // time until the row is on the page and has a width, so a transition that puts the new view on the page a frame or
@@ -1558,8 +3133,8 @@ if (LEGS.includes('phone')) {
       const max = nav.scrollWidth - nav.clientWidth;
       return { chip: cur.textContent.trim(), scrolled: Math.round(nav.scrollLeft), max, leftIn: c.left >= n.left - 1 && c.left <= n.right, shows: Math.round(Math.min(c.right, n.right) - Math.max(c.left, n.left)), box: [Math.round(c.left), Math.round(c.right)], row: [Math.round(n.left), Math.round(n.right)] };
     });
-    ok('#/settings/server opened by address: the row overflows, is scrolled ≥ 80% of the way, and the Server chip starts inside the row with ≥ 40 px showing (the whole chip is not asserted: font race)',
-      fresh && /server/i.test(fresh.chip) && fresh.max > 0 && fresh.scrolled >= 0.8 * fresh.max && fresh.leftIn && fresh.shows >= 40, JSON.stringify(fresh));
+    ok('#/settings/server opened by address: the row overflows, is scrolled ≥ 80% of the way, and the whole Settings chip is inside the row',
+      fresh && fresh.chip === 'Settings' && fresh.max > 0 && fresh.scrolled >= 0.8 * fresh.max && fresh.leftIn && fresh.shows >= fresh.box[1] - fresh.box[0] - 1, JSON.stringify(fresh));
     await load(page, '#/settings/profile');
     await page.evaluate(() => document.fonts.ready);
     const where = () => page.evaluate(() => {
@@ -1584,6 +3159,53 @@ if (LEGS.includes('phone')) {
       ok(`#/settings/${tab}: the row overflows and is scrolled so the chosen chip is inside the row's box`, r?.overflow && r.scrolled > 0 && r.inside, JSON.stringify(r));
     }
   });
+  for (const theme of THEMES) {
+    await leg('phone: list and section', theme, { width: 390, height: 844, phone: true }, async (s, ok) => {
+      const { page } = s;
+      const item = (id) => page.locator(`main a[data-section="${id}"]`);
+      const back = (label) => page.locator('main a', { hasText: `‹ ${label}` });
+      const onSection = (name) => until(page, (t) => document.querySelector('main section[aria-labelledby="set-sec-title"]')?.checkVisibility() && document.querySelector('#set-sec-title').textContent === t, name);
+      const onList = () => until(page, () => document.querySelectorAll('main a[data-section]').length > 0);
+      for (const [tab, id, label] of [['profile', 'listening', 'Profile'], ['server', 'downloads', 'Server settings']]) {
+        const name = SECTIONS[tab].find((x) => x.id === id).name;
+        await load(page, `#/settings/${tab}`);
+        const rows = await page.locator('main a[data-section]').evaluateAll((list) => list.map((a) => ({ h: Math.round(a.getBoundingClientRect().height), go: [...a.children].some((c) => c.textContent === '›' && c.checkVisibility() && c.getAttribute('aria-hidden') === 'true'), in: a.getBoundingClientRect().right <= innerWidth })));
+        ok(`${tab}: the list's rows are 56 px or more and end in "›"`, rows.length === SECTIONS[tab].length && rows.every((r) => r.h >= 56 && r.go && r.in), JSON.stringify(rows));
+        const seen = await watchTab(s, page);
+        await item(id).tap();
+        ok(`${tab}: a tap opens ${name}, focus on Back`, (await onSection(name)) && await isFocused(back(label)), await focusText(page));
+        await back(label).tap();
+        ok(`${tab}: Back returns to the list with ${name} focused and in view`, (await onList()) && await isFocused(item(id)) && await item(id).evaluate((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), await focusText(page));
+        // iOS does not focus a tapped link: the focus is on <main>, where the router puts it, or on nothing.
+        for (const where of ['main', 'body']) {
+          const park = () => page.evaluate((w) => { if (w === 'main') { const m = document.querySelector('main'); if (!m.hasAttribute('tabindex')) m.tabIndex = -1; m.focus({ preventScroll: true }); } else document.activeElement.blur(); }, where);
+          await park();
+          await page.evaluate((h) => { location.hash = h; }, `/settings/${tab}/${id}`);
+          ok(`${tab}: opened with the focus on ${where}: it goes to Back`, (await onSection(name)) && await isFocused(back(label)), await focusText(page));
+          await park();
+          await page.evaluate((h) => { location.hash = h; }, `/settings/${tab}`);
+          ok(`${tab}: … and back, to the item just left`, (await onList()) && await isFocused(item(id)), await focusText(page));
+        }
+        await item(id).tap();
+        await onSection(name);
+        await page.goBack();
+        ok(`${tab}: the browser's Back lands on the list, the item focused`, (await onList()) && (await hashNow(page)) === `#/settings/${tab}` && await isFocused(item(id)), `${await hashNow(page)} ${await focusText(page)}`);
+        const r = await seen();
+        ok(`${tab}: all of it in place: no request, the tab still mounted`, r.kept && !r.asked.length, JSON.stringify(r));
+        await page.goForward();
+        ok(`${tab}: Forward opens ${name} again`, await onSection(name));
+        await page.reload();
+        ok(`${tab}: a reload lands on ${name}, alone, with Back and no tab row`, (await until(page, () => document.querySelector('main .settings-content'), null, 10000)) && (await onSection(name)) && (await back(label).isVisible()) && (await tabBar(page).count()) === 0);
+        await settle(page);
+        await back(label).tap();
+        ok(`${tab}: Back after the reload: the list, the item focused`, (await onList()) && await isFocused(item(id)), await focusText(page));
+      }
+      await load(page, '#/settings/nothing');
+      ok('an unknown tab goes to #/settings: the first tab\'s list', (await hashNow(page)) === '#/settings' && (await placeNow(page)).rail === SECTIONS.profile.length, JSON.stringify(await placeNow(page)));
+      await load(page, '#/settings/nothing/general');
+      ok('an unknown tab with a section, too', (await hashNow(page)) === '#/settings' && (await placeNow(page)).rail === SECTIONS.profile.length, JSON.stringify(await placeNow(page)));
+    });
+  }
 }
 
 console.log(`(${Math.round((Date.now() - started) / 1000)} s)`);

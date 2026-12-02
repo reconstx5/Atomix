@@ -38,7 +38,7 @@ export function Tab({ data: users, reload }) {
       <${Button} label="Add person" icon="plus" variant="primary" onClick=${() => edited()} />
     </div>`,
     html`<${Panel} key="table">
-      <table class="table">
+      <div class="table-wrap"><table class="table">
         <thead><tr>${['Name', 'Role', 'Last sign-in', ''].map((c) => html`<th scope="col">${c}</th>`)}</tr></thead>
         <tbody ref=${body}>
           ${users.map(
@@ -62,7 +62,7 @@ export function Tab({ data: users, reload }) {
             </tr>`,
           )}
         </tbody>
-      </table>
+      </table></div>
     <//>`,
   ];
 }

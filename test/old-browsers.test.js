@@ -94,3 +94,18 @@ test('no new colour that old TV browsers drop (baseline test/fixtures/old-browse
   for (const [f, ks] of Object.entries(now)) for (const k of ks) if (!(was[f] || []).includes(k)) fresh.push(`${f}: ${k}`);
   assert.deepEqual(fresh, [], 'color-mix()/oklch() as the only value: old TVs drop it (unset). Put a ramp step first and the mix in @supports (color: color-mix(in srgb, red, blue)), or use a ramp step');
 });
+
+// Settings has to open on Chromium 88+ / Safari 14+: Array.prototype.at and Object.hasOwn arrive in 92 / 15.4 and
+// throw on first call, which blanks the screen. Index access and hasOwnProperty.call do the same work.
+test('Settings scripts avoid .at( and Object.hasOwn (Chromium 88 / Safari 14)', () => {
+  const dir = path.join(ROOT, 'public/js');
+  const files = ['settings-rules.js', 'app.js', 'nav.js', 'nav-rules.js', 'field-store.js', 'ui/forms.js',
+    ...fs.readdirSync(path.join(dir, 'views')).filter((f) => /^settings.*\.js$/.test(f)).map((f) => 'views/' + f)];
+  const bad = [];
+  for (const f of files) {
+    fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/).forEach((line, i) => {
+      if (/\.at\(|Object\.hasOwn\b/.test(line.replace(/\/\/.*$/, ''))) bad.push(`${f}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(bad, [], 'use list[list.length - 1] and Object.prototype.hasOwnProperty.call(obj, key)');
+});

@@ -5,6 +5,7 @@
 import { motionLevel } from './motion.js';
 import { scrollBehavior } from './motion-rules.js';
 import { menuKey, menuStep, leftOnPage, FRAME_QUERY } from './orbit-rules.js';
+import { keepsInside } from './nav-rules.js';
 
 const FOCUSABLE = [
   'a[href]',
@@ -108,12 +109,115 @@ function isTyping(el) {
   return false;
 }
 
+/** Can take the focus from an arrow key now (a field of a disabled set can't, though its own tag says nothing of it). */
+const usable = (el) => Boolean(el?.isConnected) && el.matches(FOCUSABLE) && !el.matches(':disabled') && visible(el);
+const firstIn = (el) => [...(el?.querySelectorAll(FOCUSABLE) || [])].find(usable) || null;
+
+// What focusFirst chose while the page's start was still empty, until the person presses or focuses anything.
+let placed = null;
+/** The focus is only where focusFirst put it while the start was empty: the page may move it once the start has come. */
+export const placedForNow = () => Boolean(placed) && placed === document.activeElement;
+
+/**
+ * The page's first control: the one marked data-autofocus, else the first in the part marked data-nav-start, else (that
+ * part has none yet) what its value names, else the first.
+ */
 export function focusFirst(root = document) {
-  const target = root.querySelector('[data-autofocus]') || [...root.querySelectorAll(FOCUSABLE)].find(visible);
+  const start = root.querySelector('[data-nav-start]');
+  let target = root.querySelector('[data-autofocus]') || firstIn(start);
+  const until = !target && start?.getAttribute('data-nav-start');
+  const wait = until ? root.querySelector(until) : null;
+  placed = usable(wait) ? wait : null;
+  target = target || placed || [...root.querySelectorAll(FOCUSABLE)].find(visible);
   if (target) {
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+}
+
+// ---- Hooks a page declares ----
+// data-nav-left="<selector>" on a container (up, right and down likewise): an arrow that finds nothing that way inside
+// the container goes to what the selector names (the element, or the first control in it) rather than to the nearest
+// control (an empty selector: the container's own controls come first, beyond them it is as ever).
+// data-nav-remember="<key>" on a container with data-nav-right: Right goes to the control last focused inside that target
+// while the key was the same, as long as it can still take the focus. data-nav-back on a link: the remote's Back and
+// Escape go where it does (app.js). data-nav-start: where a new page starts (focusFirst).
+// A page without hooks is as it was, and pays one closest() a press.
+const remembered = new WeakMap(); // target -> Map(key -> control)
+
+/** A control focused in a container beside a rail (data-nav-left names an item of it): the rail's Right comes back to it. */
+function remember(el) {
+  const box = el.closest?.('[data-nav-left]');
+  const rail = box && document.querySelector(box.getAttribute('data-nav-left'))?.closest('[data-nav-remember]');
+  const target = rail && document.querySelector(rail.getAttribute('data-nav-right'));
+  if (!target?.contains(el)) return;
+  let kept = remembered.get(target);
+  if (!kept) remembered.set(target, (kept = new Map()));
+  for (const [key, old] of kept) if (!old.isConnected) kept.delete(key);
+  kept.set(rail.getAttribute('data-nav-remember'), el);
+}
+
+/** Where a hook sends this arrow; null when there is none, or nothing there can take the focus (then: as ever). */
+function hooked(active, dir, root) {
+  const box = active?.closest?.(`[data-nav-${dir}]`);
+  if (!box || !root.contains(box)) return null;
+  const next = findNext(active, dir, box);
+  if (keepsInside(dir, active.getBoundingClientRect(), next?.getBoundingClientRect())) return next;
+  const to = box.getAttribute(`data-nav-${dir}`);
+  const target = to ? root.querySelector(to) : null;
+  if (!target) return null;
+  if (dir === 'right') {
+    const last = remembered.get(target)?.get(box.getAttribute('data-nav-remember'));
+    if (last && target.contains(last) && usable(last)) return last;
+  }
+  return usable(target) ? target : firstIn(target);
+}
+
+/** An arrow's move: the focus, and the page scrolled to keep it in view. */
+function moveTo(next, dir, repeat) {
+  next.focus({ preventScroll: true });
+  // Orbit: moving along a row scrolls it so the selected card stays at the left.
+  const inline = rowInline === 'start' && (dir === 'left' || dir === 'right') && next.closest('.row-scroller') ? 'start' : 'nearest';
+  // One press glides; a held key jumps, so smooth scrolls never queue up behind the remote (v0.28).
+  next.scrollIntoView({ block: 'nearest', inline, behavior: scrollBehavior({ tier: motionLevel(), repeat }) });
+}
+
+// ---- A list of choices (select) beside a rail ----
+// In a container with data-nav-left a closed list is a button to the remote: the arrows move on (the browser's own would
+// change its value and keep the focus), Enter opens it. Open, its keys are its own. Only where the page can open it
+// (showPicker); everywhere else a list keeps its arrows.
+const PICKER = typeof HTMLSelectElement !== 'undefined' && 'showPicker' in HTMLSelectElement.prototype;
+const HAS_OPEN = PICKER && Boolean(window.CSS?.supports?.('selector(:open)'));
+let listOpen = null; // { el, at }: the open list, where the browser has no :open
+const noteOpen = (el) => (listOpen = el ? { el, at: performance.now() } : null);
+const closedList = (el) => PICKER && el?.tagName === 'SELECT' && !el.multiple && el.size <= 1 && Boolean(el.closest('[data-nav-left]')) && !(HAS_OPEN ? el.matches(':open') : listOpen?.el === el);
+
+function openList(el) {
+  try {
+    el.showPicker();
+    if (!HAS_OPEN) noteOpen(el);
+  } catch {
+    /* not from a key of the person's: it stays closed */
+  }
+}
+
+/** Keeps listOpen: what opens a list, what closes it (most browsers send the page none of the keys of an open one). */
+function watchLists() {
+  const on = (type, fn) => document.addEventListener(type, fn, { capture: true });
+  on('pointerdown', (e) => noteOpen(e.target.tagName === 'SELECT' && listOpen?.el !== e.target ? e.target : null));
+  on('change', () => noteOpen(null));
+  on('focusout', () => noteOpen(null));
+  on('keydown', (e) => {
+    const el = e.target;
+    if (el.tagName !== 'SELECT') return;
+    if (listOpen) {
+      if (['Enter', 'Escape', 'Tab'].includes(e.key)) setTimeout(noteOpen); // after nav's own turn
+    } else if (e.key === ' ' || (e.altKey && e.key.startsWith('Arrow'))) noteOpen(el);
+  });
+  // The key that closed it comes up here; the one that opened it may too, at once.
+  on('keyup', (e) => {
+    if (listOpen && ['Enter', 'Escape', 'Tab'].includes(e.key) && performance.now() - listOpen.at > 300) noteOpen(null);
+  });
 }
 
 // ---- Orbit's floating menu ----
@@ -183,7 +287,9 @@ function menuKeys(e, key, active) {
 }
 
 export function initNavigation({ onBack }) {
+  if (PICKER && !HAS_OPEN) watchLists();
   window.addEventListener('pointerdown', () => {
+    placed = null;
     keyboardMode = false;
     document.documentElement.classList.remove('kbd');
   }, { passive: true });
@@ -193,6 +299,8 @@ export function initNavigation({ onBack }) {
       document.documentElement.classList.remove('menu-open');
       returnTo = null;
     }
+    if (e.target !== placed) placed = null;
+    remember(e.target);
   });
 
   // While an arrow is held down nothing tweens (html.nav-held): the focus ring jumps from card to card and keeps up.
@@ -203,6 +311,7 @@ export function initNavigation({ onBack }) {
   window.addEventListener('blur', () => held(false));
 
   window.addEventListener('keydown', (e) => {
+    placed = null;
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
     if (dir && e.repeat) held(true);
@@ -210,12 +319,26 @@ export function initNavigation({ onBack }) {
     // The player handles its own keys, except in a dialog over it (the cast picker).
     if (document.body.dataset.view === 'player' && !document.activeElement?.closest?.('dialog[open]')) return;
     const active = document.activeElement;
+    const list = closedList(active);
+    if (list && e.key === 'Enter') {
+      e.preventDefault(); // nor does it send the form
+      if (!e.repeat) openList(active);
+      return;
+    }
+    const typing = isTyping(active) && !list;
 
     if (dir) {
-      if (isTyping(active) && (dir === 'left' || dir === 'right' || active.tagName === 'SELECT' || active.tagName === 'TEXTAREA')) return;
+      if (list) e.preventDefault(); // its value stays, wherever the arrow goes
+      if (typing && (dir === 'left' || dir === 'right' || active.tagName === 'SELECT' || active.tagName === 'TEXTAREA')) return;
       if (active?.type === 'range' && (dir === 'left' || dir === 'right')) return; // sliders use left/right; up/down leaves them
-      if (menuKeys(e, dir, active)) return;
       const root = scopeRoot();
+      const hook = hooked(active, dir, root);
+      if (hook) {
+        e.preventDefault();
+        moveTo(hook, dir, e.repeat);
+        return;
+      }
+      if (menuKeys(e, dir, active)) return;
       if (!active || active === document.body || active.id === 'main' || !active.matches(FOCUSABLE) || !root.contains(active)) {
         e.preventDefault();
         focusFirst(root === document ? document.querySelector('main') || document : root);
@@ -226,23 +349,25 @@ export function initNavigation({ onBack }) {
       const next = findNext(active, dir, root, menu && !menu.contains(active) ? menu : null);
       if (next) {
         e.preventDefault();
-        next.focus({ preventScroll: true });
-        // Orbit: moving along a row scrolls it so the selected card stays at the left.
-        const inline = rowInline === 'start' && (dir === 'left' || dir === 'right') && next.closest('.row-scroller') ? 'start' : 'nearest';
-        // One press glides; a held key jumps, so smooth scrolls never queue up behind the remote (v0.28).
-        next.scrollIntoView({ block: 'nearest', inline, behavior: scrollBehavior({ tier: motionLevel(), repeat: e.repeat }) });
+        moveTo(next, dir, e.repeat);
       }
       return;
     }
 
     const back = BACK_KEYS.includes(e.key);
-    if ((back || e.key === 'Escape') && menuIsOpen() && !isTyping(active) && menuKeys(e, 'back', active)) return;
-    if (back && !isTyping(active)) {
+    if ((back || e.key === 'Escape') && menuIsOpen() && !typing && menuKeys(e, 'back', active)) return;
+    // A screen with a way back of its own: Escape takes it too, and both do from a text field (Backspace deletes there).
+    const way = (back || e.key === 'Escape') && e.key !== 'Backspace' && !e.isComposing && usable(document.querySelector('[data-nav-back]'));
+    if (back ? way || !typing : way && scopeRoot() === document) {
       e.preventDefault();
       // The remote's Back closes a dialog first, as Esc does.
       const dialogs = document.querySelectorAll('dialog[open]');
       if (dialogs.length) dialogs[dialogs.length - 1].close('cancel');
-      else onBack();
+      else {
+        // Leaving from inside a text field: it loses the focus first, so its change event fires and what was typed is saved.
+        if (typing && active && typeof active.blur === 'function') active.blur();
+        onBack();
+      }
     }
   });
 }

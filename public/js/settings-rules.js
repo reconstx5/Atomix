@@ -6,16 +6,17 @@
 import { isNoAnswer, errorKind, couldntText, failedToast, NO_ANSWER_TEXT } from './toast-text.js';
 
 // ---------------- Tabs ----------------
+// `name` is what a tab is called where its label alone would not say enough (see placeName).
 export const TABS = [
-  { id: 'profile', label: 'Profile', icon: 'user' },
-  { id: 'profiles', label: 'Household', icon: 'users', adult: true },
-  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', admin: true },
-  { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
-  { id: 'users', label: 'Users', icon: 'users', admin: true },
-  { id: 'plugins', label: 'Plugins', icon: 'addons', admin: true },
-  { id: 'live', label: 'Live TV', icon: 'live', admin: true, live: true },
-  { id: 'activity', label: 'Activity', icon: 'list', admin: true },
-  { id: 'server', label: 'Server', icon: 'server', admin: true },
+  { id: 'profile', label: 'Profile', icon: 'user', group: 'You' },
+  { id: 'profiles', label: 'Household', icon: 'users', group: 'You', adult: true },
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', group: 'Server', admin: true },
+  { id: 'libraries', label: 'Libraries', icon: 'folder', group: 'Server', admin: true },
+  { id: 'users', label: 'Users', icon: 'users', group: 'Server', admin: true },
+  { id: 'plugins', label: 'Plugins', icon: 'addons', group: 'Server', admin: true },
+  { id: 'live', label: 'Live TV', icon: 'live', group: 'Server', admin: true, live: true },
+  { id: 'activity', label: 'Activity', icon: 'list', group: 'Server', admin: true },
+  { id: 'server', label: 'Settings', name: 'Server settings', icon: 'server', group: 'Server', admin: true },
 ];
 
 /** The tabs this person may open: admin ones for admins, Household not on a Kids profile, Live TV when it is on. */
@@ -23,11 +24,81 @@ export function visibleTabs({ admin, kids, live }) {
   return TABS.filter((t) => (!t.admin || admin) && (!t.adult || !kids) && (!t.live || live));
 }
 
+/** The tab bar: the tabs under their group, in order; `label` is null when there is only one group (nobody but an admin). */
+export function tabGroups(tabs) {
+  const names = [...new Set(tabs.map((t) => t.group))];
+  return names.map((name) => ({ label: names.length > 1 ? name : null, tabs: tabs.filter((t) => t.group === name) }));
+}
+
 /** The tab to show for the address's tab, and whether the address must be replaced with plain #/settings. */
 export function pickTab(tabs, wanted) {
   const tab = tabs.find((t) => t.id === wanted) || tabs[0];
   return { tab, redirect: Boolean(wanted) && tab.id !== wanted };
 }
+
+// ---------------- Sections ----------------
+// The rails of Profile and Server, in order (a tab not here has none: it is one short list or form). `sub` is the line
+// under the name, `lede` the sentence under the section's heading; a new `group` leaves a gap above it in the rail.
+export const SECTIONS = {
+  profile: [
+    { id: 'appearance', name: 'Appearance', sub: 'Theme, accent, text', group: 1, lede: 'How Atomix looks on this profile, on every device.' },
+    { id: 'playback', name: 'Playback', sub: 'Quality, subtitles', group: 1 },
+    { id: 'menu', name: 'Menu', sub: 'Pinned libraries', group: 1 },
+    { id: 'home', name: 'Home screen', sub: 'Rows', group: 1 },
+    { id: 'listening', name: 'Listening', sub: 'Music', group: 1, lede: 'For audiobooks and podcasts: the skip buttons, J and L, and Left and Right on the player bar.' },
+    { id: 'stats', name: 'Stats', group: 1 },
+    { id: 'apps', name: 'Apps and scrobbling', sub: 'Infuse, Last.fm', group: 2 },
+    { id: 'devices', name: 'Devices', sub: 'Quick Connect, install', group: 2 },
+    { id: 'account', name: 'Account', kidsName: 'Profile', group: 2 },
+  ],
+  server: [
+    { id: 'general', name: 'General', sub: 'Name, sign-in', group: 1, lede: 'What people see when they reach this server.' },
+    { id: 'https', name: 'Secure address', sub: 'HTTPS', group: 1 },
+    { id: 'metadata', name: 'Metadata', sub: 'TMDB, ratings', group: 1 },
+    { id: 'playback', name: 'Playback and transcoding', group: 1, lede: "How Atomix converts video that a device can't play as it is." },
+    { id: 'casting', name: 'Casting', group: 1 },
+    { id: 'tasks', name: 'Background tasks', sub: 'Scans, previews', group: 2 },
+    { id: 'extras', name: 'Online extras', sub: 'Trailers, lyrics, Last.fm', group: 2 },
+    { id: 'signin', name: 'Signing in', sub: 'Quick Connect', group: 2 },
+    { id: 'downloads', name: 'Downloads', sub: 'Space per device', group: 2, lede: 'Copies people can take offline.' },
+    { id: 'arr', name: 'Download apps', sub: 'Sonarr, Radarr', group: 2 },
+    { id: 'home', name: 'Home screen', sub: 'For everyone', group: 2 },
+  ],
+};
+
+/**
+ * A tab's sections as this person sees them (a Kids profile's Account is called "Profile"); none for a tab without a
+ * rail.
+ */
+export function tabSections(tabId, { kids = false } = {}) {
+  const list = Object.prototype.hasOwnProperty.call(SECTIONS, tabId) ? SECTIONS[tabId] : [];
+  return kids ? list.map((s) => (s.kidsName ? { ...s, name: s.kidsName } : s)) : list;
+}
+
+/**
+ * What an address shows: `section` (an id, or null for a tab without a rail and a phone's list), `list` (a phone's
+ * section list, on the bare tab), and whether the address must be replaced with the plain #/settings/<tab> (a section
+ * that isn't one of this tab's, or any section on a tab without a rail).
+ */
+export function pickSection(tabId, wanted, { phone = false, kids = false } = {}) {
+  const sections = tabSections(tabId, { kids });
+  const found = sections.find((s) => s.id === wanted);
+  if (found) return { section: found.id, list: false, redirect: false };
+  const list = phone && sections.length > 0;
+  return { section: list ? null : sections[0]?.id ?? null, list, redirect: Boolean(wanted) };
+}
+
+/**
+ * The page's title (the server's name is added by setTitle): "Playback · Profile", "Downloads · Server settings",
+ * "Users".
+ */
+export function settingsTitle(tab, sectionId, { kids = false } = {}) {
+  const section = tabSections(tab.id, { kids }).find((s) => s.id === sectionId);
+  return section ? `${section.name} · ${placeName(tab)}` : placeName(tab);
+}
+
+/** The tab's name where it stands alone: in a title, on a phone's Back link, as its tab's and rail's accessible name. */
+export const placeName = (tab) => tab.name || tab.label;
 
 // ---------------- Constants moved from settings.js ----------------
 export const KIDS_LEVELS = [
@@ -522,6 +593,77 @@ export function serverPayload(v) {
     lastfmSecret: v.lastfmSecret.trim(),
   };
 }
+
+/**
+ * The Server form's fields, in the order the page draws them: [section, keys]. The rail's order, so is a save's first
+ * problem.
+ */
+export const SERVER_FIELDS = [
+  ['general', ['serverName', 'loginMessage', 'defaultTheme', 'pickerIdleMinutes']],
+  ['metadata', ['tmdbApiKey', 'metadataLanguage', 'ratingCountry']],
+  ['playback', ['transcodingEnabled', 'hwAccel', 'x264Preset', 'maxTranscodes', 'maxSoftwareHeight', 'defaultQuality', 'vaapiDevice']],
+  ['casting', ['castEnabled', 'castBaseUrl']],
+  ['tasks', ['scanIntervalMinutes', 'remoteSyncHours', 'podcastCheckHours', 'thumbCacheMB', 'previewsEnabled', 'cardClips', 'introDetection', 'communityTimestamps']],
+  ['extras', ['onlineTrailers', 'onlineLyrics', 'lastfmApiKey', 'lastfmSecret']],
+  ['signin', ['quickConnect']],
+  ['downloads', ['downloadsEnabled', 'downloadsDir', 'downloadsCacheGb', 'downloadQuality', 'downloadOfflineDays', 'downloadDeviceGb']],
+];
+/** Its number fields: whole numbers from min to max (the inputs' own attributes). */
+export const NUMBER_FIELDS = {
+  maxTranscodes: { min: 1, max: 32 },
+  scanIntervalMinutes: { min: 0, max: 10080 },
+  remoteSyncHours: { min: 0, max: 168 },
+  podcastCheckHours: { min: 0, max: 168 },
+  thumbCacheMB: { min: 100, max: 100000 },
+  downloadsCacheGb: { min: 1, max: 2000 },
+  downloadOfflineDays: { min: 7, max: 90 },
+  downloadDeviceGb: { min: 1, max: 500 },
+};
+const FIELD_SECTION = Object.fromEntries(SERVER_FIELDS.flatMap(([id, keys]) => keys.map((k) => [k, id])));
+/** The section a Server field is in; null for one that isn't the form's. */
+export const serverSection = (key) => FIELD_SECTION[key] ?? null;
+
+/**
+ * The first field a save of these values is refused for, or null: a number its input would refuse (an empty one is sent
+ * as 0, as today), or one that holds no number at all (`unread(key)`). No other field has a rule.
+ */
+export function serverProblem(values, unread = () => false) {
+  const refused = (key) => {
+    const limits = NUMBER_FIELDS[key];
+    if (!limits) return false;
+    if (unread(key)) return true;
+    if (values[key] === '') return false;
+    const n = Number(values[key]);
+    return !Number.isInteger(n) || n < limits.min || n > limits.max;
+  };
+  return SERVER_FIELDS.flatMap(([, keys]) => keys).find(refused) ?? null;
+}
+
+/**
+ * The save bar's sentence for the store's changes ([{ key, section }]); "" for none. Past three sections, two and how
+ * many more.
+ */
+export function saveBarText(changes) {
+  const names = SECTIONS.server.filter((s) => changes.some((c) => c.section === s.id)).map((s) => s.name);
+  if (!names.length) return '';
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
+  const list = shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0];
+  return `You changed ${changes.length} ${countNoun(changes.length, 'setting', 'settings')} in ${list}.`;
+}
+
+/**
+ * The longest sentence the save bar can say (three sections at most are named), every field of them changed: its room
+ * is kept.
+ */
+export const SAVE_BAR_LONGEST = (() => {
+  const all = SERVER_FIELDS.map(([section, keys]) => keys.map((key) => ({ key, section })));
+  const said = [saveBarText(all.flat())];
+  for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) for (let k = 0; k < j; k++) said.push(saveBarText([...all[k], ...all[j], ...all[i]]));
+  return said.reduce((x, y) => (y.length > x.length ? y : x));
+})();
+
+/** What leaving the Server tab asks while `n` changes are unsaved. */
+export const leaveQuestion = (n) => ({ title: `Discard ${n} unsaved ${countNoun(n, 'change', 'changes')}?`, confirm: 'Discard changes', cancel: 'Keep editing' });
 
 // ---------------- Live TV ----------------
 /** An emptied (or non-numeric) minutes field isn't 0 minutes: it is refused, and its field takes the focus. */

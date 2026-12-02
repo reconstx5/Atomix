@@ -4,5 +4,5 @@
   "author": "Atomix",
   "layout": "side",
   "colorScheme": "dark",
-  "preview": { "background": "#0a1624", "surface": "#132338", "accent": "#2fb8f0" }
+  "preview": { "background": "#0a1624", "surface": "#132338", "accent": "#2fb8f0", "defaultAccent": "#59cbff" }
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  TABS, visibleTabs, pickTab, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
+  TABS, visibleTabs, tabGroups, pickTab, SECTIONS, tabSections, pickSection, settingsTitle, KIDS_LEVELS, LIBRARY_NOUN, LIBRARY_ICON, SERVER_KINDS, LoadProblem, asList, asObject,
   loadProblem, loadFailedToast, WHAT, menuFocusAfter, focusAfterRemove, parseHex, profileSummary, libraryCaption, serverState, serverLine,
   serverGone, backgroundNow, backgroundWaiting, failedJobName, providesChips, liveSourceText, castDeviceLine, hwLabel,
   scanLine, asDashboard, asLibraries, asCollections, asPlugins, sourceStatus, asActivityPage, profileChoices, liveFormProblem, liveErrorField, serverPayload, livePayload, countNoun, isNetworkFailure,
@@ -15,16 +15,22 @@ const ago = (ms) => `ago(${ms})`;
 // ---- Tabs ----
 test('the tabs list is today\'s, in order', () => {
   assert.deepEqual(TABS, [
-    { id: 'profile', label: 'Profile', icon: 'user' },
-    { id: 'profiles', label: 'Household', icon: 'users', adult: true },
-    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', admin: true },
-    { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
-    { id: 'users', label: 'Users', icon: 'users', admin: true },
-    { id: 'plugins', label: 'Plugins', icon: 'addons', admin: true },
-    { id: 'live', label: 'Live TV', icon: 'live', admin: true, live: true },
-    { id: 'activity', label: 'Activity', icon: 'list', admin: true },
-    { id: 'server', label: 'Server', icon: 'server', admin: true },
+    { id: 'profile', label: 'Profile', icon: 'user', group: 'You' },
+    { id: 'profiles', label: 'Household', icon: 'users', group: 'You', adult: true },
+    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', group: 'Server', admin: true },
+    { id: 'libraries', label: 'Libraries', icon: 'folder', group: 'Server', admin: true },
+    { id: 'users', label: 'Users', icon: 'users', group: 'Server', admin: true },
+    { id: 'plugins', label: 'Plugins', icon: 'addons', group: 'Server', admin: true },
+    { id: 'live', label: 'Live TV', icon: 'live', group: 'Server', admin: true, live: true },
+    { id: 'activity', label: 'Activity', icon: 'list', group: 'Server', admin: true },
+    { id: 'server', label: 'Settings', name: 'Server settings', icon: 'server', group: 'Server', admin: true },
   ]);
+});
+test('tabGroups: an admin\'s tabs under You and Server; anyone else has one group, with no label', () => {
+  const of = (o) => tabGroups(visibleTabs(o)).map((g) => [g.label, g.tabs.map((t) => t.id)]);
+  assert.deepEqual(of({ admin: true, kids: false, live: true }), [['You', ['profile', 'profiles']], ['Server', ['dashboard', 'libraries', 'users', 'plugins', 'live', 'activity', 'server']]]);
+  assert.deepEqual(of({ admin: false, kids: false, live: true }), [[null, ['profile', 'profiles']]]);
+  assert.deepEqual(of({ admin: false, kids: true, live: true }), [[null, ['profile']]]);
 });
 test('who sees which tabs', () => {
   const ids = (o) => visibleTabs(o).map((t) => t.id);
@@ -39,6 +45,84 @@ test('a tab you may not open sends you to the first', () => {
   assert.deepEqual(pickTab(tabs, 'server'), { tab: tabs[0], redirect: true });
   assert.deepEqual(pickTab(tabs, undefined), { tab: tabs[0], redirect: false });
   assert.deepEqual(pickTab(tabs, 'profiles'), { tab: tabs[1], redirect: false });
+});
+
+// ---- Sections ----
+test('the rail sections, in order, with their groups', () => {
+  const row = (s) => [s.id, s.name, s.sub || null, s.group];
+  assert.deepEqual(Object.keys(SECTIONS), ['profile', 'server']);
+  assert.deepEqual(SECTIONS.profile.map(row), [
+    ['appearance', 'Appearance', 'Theme, accent, text', 1],
+    ['playback', 'Playback', 'Quality, subtitles', 1],
+    ['menu', 'Menu', 'Pinned libraries', 1],
+    ['home', 'Home screen', 'Rows', 1],
+    ['listening', 'Listening', 'Music', 1],
+    ['stats', 'Stats', null, 1],
+    ['apps', 'Apps and scrobbling', 'Infuse, Last.fm', 2],
+    ['devices', 'Devices', 'Quick Connect, install', 2],
+    ['account', 'Account', null, 2],
+  ]);
+  assert.deepEqual(SECTIONS.server.map(row), [
+    ['general', 'General', 'Name, sign-in', 1],
+    ['https', 'Secure address', 'HTTPS', 1],
+    ['metadata', 'Metadata', 'TMDB, ratings', 1],
+    ['playback', 'Playback and transcoding', null, 1],
+    ['casting', 'Casting', null, 1],
+    ['tasks', 'Background tasks', 'Scans, previews', 2],
+    ['extras', 'Online extras', 'Trailers, lyrics, Last.fm', 2],
+    ['signin', 'Signing in', 'Quick Connect', 2],
+    ['downloads', 'Downloads', 'Space per device', 2],
+    ['arr', 'Download apps', 'Sonarr, Radarr', 2],
+    ['home', 'Home screen', 'For everyone', 2],
+  ]);
+  const ledes = Object.values(SECTIONS).flat().filter((s) => s.lede).map((s) => [s.id, s.lede]);
+  assert.deepEqual(ledes, [
+    ['appearance', 'How Atomix looks on this profile, on every device.'],
+    ['listening', 'For audiobooks and podcasts: the skip buttons, J and L, and Left and Right on the player bar.'],
+    ['general', 'What people see when they reach this server.'],
+    ['playback', "How Atomix converts video that a device can't play as it is."],
+    ['downloads', 'Copies people can take offline.'],
+  ]);
+});
+test('tabSections: only Profile and Server have a rail; on a Kids profile Account is "Profile"', () => {
+  for (const t of TABS) assert.equal(tabSections(t.id).length > 0, ['profile', 'server'].includes(t.id), t.id);
+  assert.equal(tabSections('profile').at(-1).name, 'Account');
+  const kids = tabSections('profile', { kids: true });
+  assert.deepEqual([kids.length, kids.at(-1).id, kids.at(-1).name], [9, 'account', 'Profile']);
+  assert.equal(tabSections('profile').at(-1).name, 'Account'); // the data itself is untouched
+  assert.deepEqual(tabSections('nothing'), []);
+  assert.deepEqual(tabSections('toString'), []);
+});
+test('pickSection: every row of the Address table', () => {
+  const wide = { phone: false };
+  const phone = { phone: true };
+  // the bare tab: its first section, or a phone's list
+  assert.deepEqual(pickSection('profile', undefined, wide), { section: 'appearance', list: false, redirect: false });
+  assert.deepEqual(pickSection('server', undefined, wide), { section: 'general', list: false, redirect: false });
+  assert.deepEqual(pickSection('profile', undefined, phone), { section: null, list: true, redirect: false });
+  // a section, at either size
+  for (const o of [wide, phone]) {
+    for (const tab of ['profile', 'server']) for (const s of SECTIONS[tab]) assert.deepEqual(pickSection(tab, s.id, o), { section: s.id, list: false, redirect: false });
+  }
+  assert.deepEqual(pickSection('profile', 'account', { phone: false, kids: true }), { section: 'account', list: false, redirect: false });
+  // a tab without a rail
+  for (const o of [wide, phone]) assert.deepEqual(pickSection('users', undefined, o), { section: null, list: false, redirect: false });
+  // an unknown section, another tab's section, or a section on a tab without a rail: the address becomes the tab's
+  assert.deepEqual(pickSection('profile', 'nope', wide), { section: 'appearance', list: false, redirect: true });
+  assert.deepEqual(pickSection('profile', 'nope', phone), { section: null, list: true, redirect: true });
+  assert.deepEqual(pickSection('profile', 'general', wide), { section: 'appearance', list: false, redirect: true });
+  for (const o of [wide, phone]) assert.deepEqual(pickSection('users', 'appearance', o), { section: null, list: false, redirect: true });
+  // no options: a wide screen
+  assert.deepEqual(pickSection('profile', 'stats'), { section: 'stats', list: false, redirect: false });
+});
+test('settingsTitle: "<Section> · <Tab label>", Server settings for Server, the tab alone without a section', () => {
+  const tab = (id) => TABS.find((t) => t.id === id);
+  assert.equal(settingsTitle(tab('profile'), 'playback'), 'Playback · Profile');
+  assert.equal(settingsTitle(tab('server'), 'downloads'), 'Downloads · Server settings');
+  assert.equal(settingsTitle(tab('profile'), 'account', { kids: true }), 'Profile · Profile');
+  assert.equal(settingsTitle(tab('profile'), null), 'Profile');
+  assert.equal(settingsTitle(tab('server'), null), 'Server settings');
+  assert.equal(settingsTitle(tab('users'), null), 'Users');
 });
 
 // ---- Constants moved unchanged ----

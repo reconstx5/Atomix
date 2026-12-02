@@ -1,8 +1,8 @@
-// Settings → Profile: Apps (app passwords for Subsonic and Jellyfin apps) and Scrobbling (ListenBrainz, Last.fm); and the
-// Last.fm fields of Settings → Server. Every profile has its own (Kids included); none of it shows another profile's.
+// Settings → Profile: Apps (app passwords for Subsonic and Jellyfin apps) and Scrobbling (ListenBrainz, Last.fm).
+// Every profile has its own (Kids included); none of it shows another profile's.
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../ui.js';
 import { Button, EmptyNote } from '../ui/basics.js';
-import { Field, Panel } from '../ui/forms.js';
+import { Field, SettingGroup, SettingRow } from '../ui/forms.js';
 import { api } from '../api.js';
 import { timeAgo } from '../dom.js';
 import { toast, announce } from '../components.js';
@@ -10,6 +10,7 @@ import { appPasswordsAnswer, scrobblersAnswer } from '../settings-rules.js';
 import { useLatest } from './settings-save.js';
 import { wordLabel } from '../word-rules.js';
 import { failedToast } from '../toast-text.js';
+import { dropQuery } from '../app.js';
 
 const when = (ms) => (ms ? timeAgo(ms) : null);
 
@@ -101,8 +102,7 @@ export function MusicAppsCard() {
   }
 
   const m = made?.m;
-  return html`<section class="panel music-apps">
-    <h2>Apps</h2>
+  return html`<${SettingGroup} title="Apps" class="music-apps"><${SettingRow} wide>
     <p class="muted">Sign in to other apps with an app password. Music apps such as Symfonium, Amperfy or play:Sub use it as a Subsonic server. Infuse uses it as a Jellyfin server. Each app gets its own password, and revoking one signs that app out.</p>
     <form class="app-new" onSubmit=${makePassword}>
       <${FormError} error=${error} />
@@ -139,7 +139,7 @@ export function MusicAppsCard() {
               html`<li class="muted app-none"><${EmptyNote} title="No app passwords yet" text="Make one for each music app, such as Infuse or Symfonium, so it never sees your own password." /></li>`
             : null}
     </ul>
-  </section>`;
+  <//><//>`;
 }
 
 /** One app password: its name, when it was last used, and Revoke (which asks first, in the row). */
@@ -214,10 +214,11 @@ export function ScrobblingCard() {
     if (current() && scrobblersAnswer(answer)) setSt(answer); // an answer it can't draw: what shows stays
   }
   useEffect(() => {
-    // Back from Last.fm's sign-in page.
+    // Back from Last.fm's sign-in page: said once, then the address is the section's own (Back here says nothing again).
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     if (q.get('lastfm') === 'ok') toast('Connected to Last.fm', { type: 'success' });
     if (q.get('lastfm') === 'failed') toast("Last.fm didn't connect. Try again.", { type: 'error' });
+    if (q.has('lastfm')) dropQuery();
     load();
   }, []);
   async function disconnect(service) {
@@ -252,15 +253,14 @@ export function ScrobblingCard() {
   const last = (s) => (lastLine(s) ? html`<p class="muted small">${lastLine(s)}</p>` : null);
   const lbs = st?.services.find((x) => x.service === 'listenbrainz');
   const lfs = st?.services.find((x) => x.service === 'lastfm');
-  return html`<section class="panel scrobbling">
-    <h2>Scrobbling</h2>
+  return html`<${SettingGroup} title="Scrobbling" class="scrobbling"><${SettingRow} wide>
     <p class="muted">Send the songs you listen to — here and in music apps — to ListenBrainz or Last.fm.</p>
     <${FormError} error=${error} />
     <div class="stack">
       ${st
         ? [
             html`<div key="lb" class="scrobble-row listenbrainz-row">
-              <h3>ListenBrainz</h3>
+              <h3 aria-level="4">ListenBrainz</h3>
               ${lbs.connected && !lbs.stopped
                 ? connected(lbs)
                 : html`<form class="inline-fields" onSubmit=${connectListenBrainz}>
@@ -273,7 +273,7 @@ export function ScrobblingCard() {
               ${last(lbs)}
             </div>`,
             html`<div key="lf" class="scrobble-row lastfm-row">
-              <h3>Last.fm</h3>
+              <h3 aria-level="4">Last.fm</h3>
               ${!st.lastfmReady
                 ? html`<p class="muted">An admin needs to add a Last.fm API key first (Settings → Server).</p>`
                 : lfs.connected && !lfs.stopped
@@ -287,21 +287,7 @@ export function ScrobblingCard() {
           ]
         : null}
     </div>
-  </section>`;
-}
-
-/**
- * Settings → Server: the Last.fm API account (saved with the rest of the server settings). `field(key)` is the Server
- * form's: the input's ref (it is filled once, and read when the form is saved).
- */
-export function LastfmFields({ field }) {
-  return html`<${Panel} title="Last.fm scrobbling" class="lastfm-card">
-    <p class="muted">Lets each profile connect its Last.fm account. <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">Make an API account at last.fm</a>, then paste its key and shared secret here.</p>
-    <div class="form-grid">
-      <${Field} label="API key"><input type="text" name="lastfmApiKey" autocomplete="off" spellcheck=${false} ...${field('lastfmApiKey')} /><//>
-      <${Field} label="Shared secret"><input type="password" name="lastfmSecret" autocomplete="off" spellcheck=${false} ...${field('lastfmSecret')} /><//>
-    </div>
-  <//>`;
+  <//><//>`;
 }
 
 /** Settings → Profile → Quick Connect: type the code a TV shows to sign it in to this account. */
@@ -324,8 +310,7 @@ export function QuickConnectCard() {
       field.select();
     }
   }
-  return html`<section class="panel quick-connect">
-    <h2>Quick Connect</h2>
+  return html`<${SettingGroup} title="Quick Connect" class="quick-connect"><${SettingRow} wide>
     <p class="muted">Sign a TV or another screen in to this account without typing a password.</p>
     <form onSubmit=${approve}>
       <${FormError} error=${error} />
@@ -336,5 +321,5 @@ export function QuickConnectCard() {
         <${Button} label="Approve" type="submit" variant="primary" />
       </div>
     </form>
-  </section>`;
+  <//><//>`;
 }

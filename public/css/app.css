@@ -208,7 +208,7 @@ select:disabled, input:disabled { opacity: 0.6; }
 .hint { color: var(--text-dim); font-size: var(--fs-meta); margin: 0; order: 1; }
 .field > .hint { order: 0; }
 .form-error { color: var(--danger); font-weight: 600; margin: 0; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4) 22px; margin-bottom: var(--space-4); } /* off-scale: wrap-tuned: the Settings text beside or inside it wraps at this width; either step reflows it (left for the Settings rework) */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4) 22px; margin-bottom: var(--space-4); } /* off-scale: wrap-tuned: the text beside or inside it wraps at this width, and the nearest step either side reflows it */
 /* Fields in one row share their label, hint and input rows (subgrid), so a long hint or a wrapped label on one field
    doesn't push its input lower than its neighbours'. Browsers without subgrid stack the field as before. */
 @supports (grid-template-rows: subgrid) {
@@ -224,7 +224,7 @@ select:disabled, input:disabled { opacity: 0.6; }
 .check[hidden] { display: none; }
 .intro-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: var(--space-4) 0 0; }
 
-.toggle { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; min-height: 44px; position: relative; } /* off-scale: wrap-tuned: the Settings text beside or inside it wraps at this width; either step reflows it (left for the Settings rework) */
+.toggle { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; min-height: 44px; position: relative; } /* off-scale: wrap-tuned: the text beside or inside it wraps at this width, and the nearest step either side reflows it */
 .toggle input { position: absolute; opacity: 0; width: 44px; height: 26px; margin: 0; cursor: pointer; }
 .toggle-track { width: 44px; height: 26px; border-radius: var(--pill); background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--text) 38%, transparent); position: relative; transition: background-color 0.2s; flex: none; }
 .toggle-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-dim); transition: transform 0.2s var(--ease), background-color 0.2s; }
@@ -462,31 +462,126 @@ li > .empty-note { margin-bottom: 0; }
 .auth-form { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-4); }
 
 /* ---------- Settings ---------- */
-.settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--space-6); padding: 0 var(--gutter); align-items: start; }
-.settings-tabs { display: flex; flex-direction: column; gap: var(--space-1); position: sticky; top: calc(var(--header-h) + 16px); }
-.settings-tab { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius); text-decoration: none; color: var(--text-dim); font-weight: 650; }
-@media (hover: hover) and (pointer: fine) { .settings-tab:hover { background: var(--surface); color: var(--text); } }
-.settings-tab[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
-.settings-tab[aria-current="page"]:focus-visible { box-shadow: var(--focus-halo-ring), inset 3px 0 0 var(--accent); }
-.settings-content { min-width: 0; max-width: 1000px; }
-@media (max-width: 860px) {
-  .settings-layout { grid-template-columns: 1fr; }
-  .settings-tabs { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
-  .settings-tab { flex: none; }
-  .settings-tab[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--accent); }
-  .settings-tab[aria-current="page"]:focus-visible { box-shadow: var(--focus-halo-ring), inset 0 -3px 0 var(--accent); }
+/* The frame (polish 01, system.md C3), the same in every theme: the tab bar across the top, then the tab's content, at
+   most 1000 px, or (Profile and Server) a rail of sections beside the one section shown. */
+/* --ring-room: how far a focus ring and its halo reach out (a theme's own, where its halo differs): the bar and the rail
+   scroll, so they keep that much room inside. --rail-clear: what covers the bottom of the screen (the mini-player...). */
+.settings-layout { --ring-room: max(var(--space-2), calc(var(--focus-offset) + var(--focus-width) + 2px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: 0 var(--gutter); }
+/* The bar scrolls sideways when it must (a phone's to the screen's edges); its padding is the room a tab's ring needs. */
+.settings-tabs { --edge: var(--ring-room); display: flex; align-items: flex-end; gap: var(--space-3); margin: calc(-1 * var(--ring-room)) calc(-1 * var(--edge)); padding: var(--ring-room) var(--edge); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--edge); }
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tab-group { flex: none; }
+.settings-tab-group + .settings-tab-group { padding-left: var(--space-3); border-left: 1px solid var(--border-subtle); }
+.settings-tab-label { display: block; width: max-content; position: sticky; left: 0; padding: 0 var(--space-3) var(--space-1); color: var(--text-low); font-size: var(--fs-caption); text-transform: uppercase; letter-spacing: 0.08em; }
+.settings-tab-row { display: flex; gap: var(--space-1); }
+.settings-tab { position: relative; flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius); text-decoration: none; color: var(--text-low); font-size: var(--fs-body); font-weight: var(--fw-strong); }
+@media (hover: hover) and (pointer: fine) { .settings-tab:hover { background: var(--surface-1); color: var(--text-high); } }
+.settings-tab[aria-current="page"] { background: var(--surface-2); color: var(--text-high); }
+/* The accent underline, and the rail's accent bar: borders, so they show in forced colours too. */
+.settings-tab[aria-current="page"]::after { content: ""; position: absolute; left: var(--space-3); right: var(--space-3); bottom: 0; border-bottom: 3px solid var(--accent); }
+.settings-content { --rail-w: 220px; min-width: 0; max-width: 1000px; }
+.settings-content.has-rail { display: grid; grid-template-columns: var(--rail-w) minmax(0, 760px); gap: var(--space-6); align-items: start; max-width: none; }
+/* Sticky under the header; taller than the screen, it scrolls. The margin and padding are the room for the focus ring. */
+.set-rail { --rail-clear: 0px; display: flex; flex-direction: column; gap: var(--space-1); position: sticky; top: calc(var(--header-h) + var(--space-4) - var(--ring-room)); max-height: calc(100vh - var(--header-h) - var(--space-4) - var(--rail-clear)); overflow: hidden auto; scrollbar-width: none; margin: calc(-1 * var(--ring-room)); padding: var(--ring-room); scroll-padding: var(--ring-room); }
+.set-rail::-webkit-scrollbar { display: none; }
+html.has-mini .set-rail { --rail-clear: var(--mini-h); }
+html.has-cast .set-rail { --rail-clear: 92px; }
+html.has-mini.has-cast .set-rail { --rail-clear: calc(var(--mini-h) + 92px); }
+.set-rail-item { position: relative; flex: none; display: flex; flex-direction: column; justify-content: center; padding: var(--space-2) var(--space-3); border-radius: var(--radius); text-decoration: none; color: var(--text-high); line-height: 1.3; overflow-wrap: anywhere; }
+.set-rail-item.starts-group { margin-top: var(--space-3); }
+@media (hover: hover) and (pointer: fine) { .set-rail-item:hover { background: var(--surface-1); } }
+.set-rail-item[aria-current="page"] { background: var(--surface-2); }
+.set-rail-item[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: var(--space-2); bottom: var(--space-2); border-left: 3px solid var(--accent); }
+.set-rail-name { font-size: var(--fs-body); }
+/* One line, then "…"; two at Text size Largest (1.3: the number is rounded). */
+.set-rail-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; -webkit-line-clamp: calc(1 + (var(--text-scale, 1) - 1) * 2); overflow: hidden; color: var(--text-low); font-size: var(--fs-meta); }
+.set-rail-go { display: none; }
+.set-sec { min-width: 0; }
+.set-sec > h2 { margin: 0 0 var(--space-4); font-size: var(--fs-title); }
+.set-lede { margin: calc(-1 * var(--space-2)) 0 var(--space-4); color: var(--text-low); font-size: var(--fs-lead); }
+/* Setting rows (system.md C2; ui/forms.js SettingGroup and SettingRow): groups of rows straight in the section's column,
+   each on one surface, divided by a line. The words give way down to 240px; with less the control goes under them. */
+.set-block + .set-block { margin-top: var(--space-5); }
+.set-block-title { margin: 0 0 var(--space-2); color: var(--text-low); font-family: inherit; font-size: var(--fs-caption); font-weight: var(--fw-strong); letter-spacing: 0.08em; text-transform: uppercase; }
+.set-rows { background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: 56px; padding: var(--space-3) var(--space-4); }
+.set-row + .set-row { border-top: 1px solid var(--border-subtle); }
+.set-row-text { display: grid; gap: 2px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.set-row-label { color: var(--text-high); font-size: var(--fs-body); font-weight: var(--fw-label); }
+.set-row-hint { color: var(--text-low); font-size: var(--fs-meta); }
+.set-row-note { color: var(--danger); font-size: var(--fs-meta); }
+.set-row.is-locked .set-row-label { color: var(--text-low); }
+.set-row-control { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.set-row-control select { width: auto; max-width: 100%; }
+.set-row-control input:not([type="checkbox"]) { width: 20rem; max-width: 100%; }
+.set-row-control input[size] { width: auto; }
+.set-row-control input[type="number"] { width: 8rem; }
+.set-row-pair { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.set-row-control .kind-pills[aria-disabled="true"] .pill { color: var(--n-9, var(--border-strong)); border-color: currentColor; cursor: default; } /* not opacity: the focus ring stays as it is */
+.set-row.is-wide { display: block; }
+.set-row.is-wide > .set-row-text + .set-row-body { margin-top: var(--space-3); }
+.set-row-body > :last-child { margin-bottom: 0; }
+.set-row-body > form > .inline-fields:last-child { margin-bottom: 0; }
+@media (min-width: 1600px) and (orientation: landscape) {
+  .settings-content { --rail-w: 300px; }
+  .settings-content.has-rail { grid-template-columns: var(--rail-w) minmax(0, 1000px); }
+  .set-row { min-height: 72px; }
 }
+/* Phones: the tabs are a chip row, the rail is the tab's first screen (56 px rows, "›"), a section has a Back link. */
+@media (max-width: 860px) {
+  .page-head.settings-head { padding-bottom: var(--space-3); }
+  .settings-tabs { --edge: var(--gutter); }
+  .settings-tab-row { gap: var(--space-2); }
+  .settings-content.has-rail { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .set-rail { position: static; max-height: none; overflow: visible; gap: 0; margin: 0; padding: 0; }
+  .set-rail-item { min-height: 56px; padding: var(--space-2) var(--space-6) var(--space-2) var(--space-3); border-radius: 0; }
+  .set-rail-item + .set-rail-item:not(.starts-group) { border-top: 1px solid var(--border-subtle); }
+  .set-rail-item:active { background: var(--surface-2); }
+  .set-rail-sub { display: block; }
+  .set-rail-go { display: block; position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--text-low); font-size: var(--fs-title); line-height: 1; }
+  /* A table wider than its card scrolls inside it; tighter cells first. The margin and padding keep a focus ring's room. */
+  .settings-content .panel > .table-wrap { max-width: none; margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); }
+  .settings-content .panel > .table-wrap .table :is(th, td) { padding-inline: var(--space-2); }
+  .settings-content .panel > .table-wrap .table :is(th, td):first-child { padding-left: 0; }
+  .settings-content .panel > .table-wrap .table :is(th, td):last-child { padding-right: 0; }
+  .set-back { justify-self: start; padding: var(--space-3) 0; color: var(--text-high); font-size: var(--fs-body); text-decoration: none; }
+}
+@media (hover: hover) and (pointer: fine) { .set-back:hover { text-decoration: underline; } }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: clamp(18px, 2.5vw, 26px); margin-bottom: var(--space-4); box-shadow: var(--surface-edge); } /* off-scale: fluid: grows with the screen width */
 .panel > h2 { margin-bottom: var(--space-4); }
 .panel h3 { margin-top: var(--space-5); }
 .panel .panel { background: var(--bg-2); }
-form > .panel:last-of-type { margin-bottom: var(--space-4); }
 .details-panel { box-shadow: var(--surface-edge); }
 .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
 .panel-head p { margin: 0; }
-.sticky-actions { position: sticky; bottom: 16px; justify-content: flex-end; }
-html.has-cast .sticky-actions { bottom: 92px; }
-html.has-mini.has-cast .sticky-actions { bottom: calc(var(--mini-h) + 92px); }
+.https-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.https-line.is-form { align-items: flex-end; }
+/* Settings → Server's save bar (C4). Its box (.save-room) is always the last thing in the section, two lines of text high
+   or its longest sentence, so the bar covers no row at the end of the page and moves nothing when it comes; .save-bar is
+   the box while something is unsaved. --save-off: how far from the bottom of the screen it stays (above a phone's dock,
+   the mini player, the cast pill); --save-clear: the part of that no padding under the page gives it. --save-h: its
+   height (settings-server.js). */
+.server-form { --save-off: 16px; --save-clear: 0px; display: flow-root; }
+html.has-mini .server-form { --save-off: calc(var(--mini-h) + 16px); }
+/* .view's own padding gives the rest of --save-clear */
+html.has-cast .server-form { --save-off: 92px; --save-clear: calc(92px - var(--space-7) - var(--space-4)); }
+html.has-mini.has-cast .server-form { --save-off: calc(var(--mini-h) + 92px); }
+@media (max-width: 720px) {
+  .server-form { --save-off: calc(76px + env(safe-area-inset-bottom)); }
+  html.has-mini .server-form { --save-off: calc(64px + var(--mini-h) + var(--space-3) + env(safe-area-inset-bottom)); }
+  html.has-cast .server-form { --save-clear: 0px; }
+}
+.save-room { position: sticky; bottom: var(--save-off); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin: var(--space-4) 0 var(--save-clear); padding: var(--space-3) var(--space-4); border-top: 1px solid transparent; border-radius: var(--r-md); pointer-events: none; }
+.save-text { display: grid; align-content: center; flex: 1 1 16rem; min-width: 0; min-height: 2.8em; margin: 0; color: var(--text-high); line-height: 1.4; }
+.save-text > span, .save-text::after { grid-area: 1 / 1; align-self: center; min-width: 0; }
+.save-text::after { content: attr(data-longest); visibility: hidden; }
+.save-room .actions { flex: none; max-width: 100%; margin: 0; }
+.save-room:not(.save-bar) .actions { visibility: hidden; }
+.save-bar { background: linear-gradient(var(--surface-2), var(--surface-2)), var(--bg); border-top-color: var(--border-strong); pointer-events: auto; animation: save-bar-in var(--dur) var(--ease-out); }
+@keyframes save-bar-in { from { opacity: 0; transform: translateY(var(--space-5)); } }
+html[data-motion="reduce"] .save-bar { animation-name: fade-in !important; }
+/* An arrow's move scrolls a control clear of it. */
+.server-rows :is(a, button, input, select) { scroll-margin-bottom: calc(var(--save-h, 96px) + var(--save-off) + var(--space-2)); }
 .notice { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 12%, transparent); margin-top: var(--space-4); }
 .plain-list { list-style: none; padding: 0; margin: 0 0 var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 .plain-list li { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
@@ -503,6 +598,7 @@ html.has-mini.has-cast .sticky-actions { bottom: calc(var(--mini-h) + 92px); }
 .table tr:last-child td { border-bottom: 0; }
 .row-actions { text-align: right; white-space: nowrap; }
 .row-actions .btn { white-space: inherit; }
+.row-actions-wide > .btn + .btn { margin-left: var(--space-2); }
 .row-actions-compact { display: none; }
 html[data-layout="orbit"] .row-actions-wide, body[data-layout="orbit"] .row-actions-wide { display: none; }
 html[data-layout="orbit"] .row-actions-compact, body[data-layout="orbit"] .row-actions-compact { display: inline; }
@@ -528,23 +624,22 @@ html[data-layout="orbit"] .row-actions-compact, body[data-layout="orbit"] .row-a
 .plugin-settings summary { cursor: pointer; font-weight: 700; padding: var(--space-2) 0; }
 .plugin-form { padding-top: var(--space-3); }
 
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; margin-bottom: var(--space-2); } /* off-scale: wrap-tuned: the Settings text beside or inside it wraps at this width; either step reflows it (left for the Settings rework) */
-.theme-card { display: flex; flex-direction: column; gap: var(--space-1); text-align: left; padding: 10px; border-radius: var(--radius-lg); border: 2px solid var(--border); background: var(--bg-2); color: inherit; font: inherit; cursor: pointer; } /* off-scale: wrap-tuned: the Settings text beside or inside it wraps at this width; either step reflows it (left for the Settings rework) */
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: var(--space-3); }
+.theme-card { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; text-align: left; padding: var(--space-3); border-radius: var(--radius-lg); border: 2px solid var(--border); background: var(--bg-2); color: inherit; font: inherit; cursor: pointer; }
 .theme-card[aria-checked="true"] { border-color: var(--accent); }
 /* Accent picker (visual refresh A6): round swatches painted with the colour clamped for this theme (--sw, set by
-   settings.js), a tick on the chosen one (not colour alone), "Theme default" and the Custom… hex field. Focus: the
-   shared ring and halo, and the swatch grows (transform only). */
-.accent-picker { margin: var(--space-4) 0; }
-.accent-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-1); }
-.accent-swatch { width: 44px; height: 44px; flex: none; border-radius: 50%; border: 2px solid var(--border-strong); padding: 0; display: grid; place-items: center; background: var(--sw); color: var(--sw-ink); cursor: pointer; transition: transform var(--dur-fast, 0.15s) ease; }
+   settings-profile.js), a tick on the chosen one (not colour alone), "Theme default" and the Custom… hex field. Focus: the
+   shared ring and halo, and the swatch grows (transform only); the strip under them wears the colour. */
+.accent-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.accent-swatch { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 2px solid var(--border-strong); padding: 0; display: grid; place-items: center; background: var(--sw); color: var(--sw-ink); cursor: pointer; transition: transform var(--dur-fast, 0.15s) ease; }
 .accent-swatch:focus-visible { transform: scale(1.12); }
 html:is([data-motion="reduce"], [data-motion="none"]) .accent-swatch:focus-visible { transform: none; border-width: 4px; } /* nothing grows */
-@media (hover: hover) and (pointer: fine) {
-  html:is([data-motion="reduce"], [data-motion="none"]) .accent-swatch:hover { transform: none; border-width: 4px; } /* nothing grows */
-  .accent-swatch:hover { transform: scale(1.08); }
+@media (hover: hover) and (pointer: fine) { .accent-swatch:hover:not(:focus-visible) { box-shadow: 0 0 0 3px var(--border-strong); } }
+@media (min-width: 1600px) and (orientation: landscape) {
+  .theme-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .accent-swatch { width: 56px; height: 56px; }
 }
-.accent-tick { display: none; }
-:is(.accent-swatch, .accent-default)[aria-pressed="true"] .accent-tick { display: inline-grid; }
+.accent-tick { display: inline-grid; }
 .accent-swatch[aria-pressed="true"] { border-color: var(--text-high); }
 .accent-default[aria-pressed="true"] { border-color: var(--text-high); }
 .accent-custom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
@@ -554,6 +649,13 @@ html:is([data-motion="reduce"], [data-motion="none"]) .accent-swatch:focus-visib
 .accent-preview.is-empty { border-style: dashed; }
 .accent-error { margin: var(--space-2) 0 0; padding-left: var(--space-3); border-left: 4px solid var(--danger); color: var(--text-high); font-weight: 600; }
 .accent-error:empty { display: none; }
+/* The strip: what the accent looks like, at rest the page's, else the colour the focus is on (--accent and --on-accent
+   set on the strip itself). It swaps colours: no transition. */
+.accent-strip { display: flex; align-items: center; gap: var(--space-4); min-height: 56px; margin-top: var(--space-3); }
+.accent-strip-play { flex: none; padding: var(--space-2) var(--space-4); border-radius: var(--button-radius); background: var(--accent); color: var(--on-accent); font-size: var(--fs-body); font-weight: var(--fw-strong); }
+.accent-strip-bar { flex: 1; min-width: 0; height: 4px; border-radius: var(--r-full); background: var(--border-subtle); overflow: hidden; }
+.accent-strip-bar > span { display: block; width: 40%; height: 100%; background: var(--accent); }
+.accent-strip-new { flex: none; padding: 2px var(--space-2); border: 1px solid var(--accent); border-radius: var(--r-sm); color: var(--accent); font-size: var(--fs-caption); font-weight: var(--fw-strong); }
 .theme-swatch { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); align-content: end; aspect-ratio: 16 / 9; padding: var(--space-5) var(--space-3) var(--space-3); border-radius: var(--r-sm); background: var(--sw-bg); margin-bottom: var(--space-2); overflow: hidden; }
 .sw-nav { position: absolute; background: var(--sw-surface); }
 .sw-nav.sw-top { inset: 0 0 auto 0; height: 14px; }
@@ -1355,9 +1457,8 @@ html.has-mini .cast-pill { bottom: calc(var(--mini-h) + 14px); }
   .remote-volume { flex: 1; width: auto; }
 }
 
-.cast-panel .toggle { margin-bottom: var(--space-2); }
+.cast-devices .empty-state .actions { justify-content: center; }
 .cast-devices { display: flex; flex-direction: column; gap: var(--space-2); }
-.cast-devices-title { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-body); }
 .cast-device-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-3); border-radius: var(--radius); background: color-mix(in srgb, var(--text) 5%, transparent); }
 .cast-device-row .cast-device-text { flex: 1; }
 /* "Part of": the film you're on */
@@ -1579,7 +1680,7 @@ html.has-mini .cast-pill { bottom: calc(var(--mini-h) + 14px); }
 .auth-alt { margin-top: 1rem; display: flex; justify-content: center; } /* off-scale: rem: grows with the root text size (the Text size setting, and Orbit's root of 22 × --px) */
 
 /* ---- Activity (v0.20) ---- */
-.activity-view .table-wrap { overflow-x: auto; max-width: 100%; }
+.settings-content .table-wrap { overflow-x: auto; max-width: 100%; }
 .activity-table td.nowrap { white-space: nowrap; }
 
 /* ---- Stats (v0.20) ---- */
@@ -1884,6 +1985,8 @@ html:not([data-motion="full"]) .card.is-sheen .art::before, html.nav-held .card.
 @media (min-width: 1600px) and (orientation: landscape) {
   /* Rules tokenised in P1-2 that this block did not reach keep today's TV size (selector lists, not :is(), so each
      keeps its own specificity; :where() adds none). */
+  /* A Settings row's select and text or number field are the body size beside the row's label (not on phones: 16px stops iOS zooming). Orbit is left out: it keeps its own. */
+  :where(body:not([data-layout="orbit"])) .set-row-control :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])) { font-size: var(--fs-body); }
   :where(body:not([data-layout="orbit"])) h2 { font-size: 1.25rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
   :where(body:not([data-layout="orbit"])) .small { font-size: 0.875rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
   :where(body:not([data-layout="orbit"])) .brand { font-size: 1.12rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
@@ -1901,7 +2004,7 @@ html:not([data-motion="full"]) .card.is-sheen .art::before, html.nav-held .card.
   :where(body:not([data-layout="orbit"])) .picker-brand, :where(body:not([data-layout="orbit"])) .picker-name { font-size: 1.1rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
   :where(body:not([data-layout="orbit"])) .menu-result-label, :where(body:not([data-layout="orbit"])) .server-state { font-size: 0.88rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
   :where(body:not([data-layout="orbit"])) .spot-overview, :where(body:not([data-layout="orbit"])) .episode-row .episode-title { font-size: 1.02rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
-  :where(body:not([data-layout="orbit"])) .player-ends, :where(body:not([data-layout="orbit"])) .np-queue h2, :where(body:not([data-layout="orbit"])) .cast-devices-title { font-size: 1rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
+  :where(body:not([data-layout="orbit"])) .player-ends, :where(body:not([data-layout="orbit"])) .np-queue h2 { font-size: 1rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
   :where(body:not([data-layout="orbit"])) .row-subtitle { font-size: 0.86rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
   :where(body:not([data-layout="orbit"])) .cast-pill-label, :where(body:not([data-layout="orbit"])) .reader-status { font-size: 0.78rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
   :where(body:not([data-layout="orbit"])) .live-radio, :where(body:not([data-layout="orbit"])) .live-cant { font-size: 0.7rem; } /* off-scale: TV keeps today's size until Dallas rules on extending the TV floor */
@@ -1910,6 +2013,7 @@ html:not([data-motion="full"]) .card.is-sheen .art::before, html.nav-held .card.
   body:not([data-layout="orbit"]) { font-size: var(--fs-body); }
   body:not([data-layout="orbit"]) :is(.card-sub, .nav-clock-date, .theme-desc, .toggle-hint, .hint, .badge, .live-badge, .card-live, .live-initials, .media-flags li, .chip, .muted.small, .live-next, .avatar, th, .eyebrow, .art-placeholder span) { font-size: var(--fs-caption); }
   body:not([data-layout="orbit"]) :is(.card-title, .meta-line, .count, .brand-name, .detail-section > h2, .search-section h2, .nav-clock, .nav-clock-time, .nav-label, .nav-link, .row-title, .row-title-link, .theme-name, .live-name, .live-title, .live-now, .live-num, .overview, p.muted, h3, dt, dd, label, .field-label, .pill, .chip-radio, .skip-link, .btn) { font-size: var(--fs-meta); }
+  body:not([data-layout="orbit"]) .set-sec .set-block-title { font-size: var(--fs-caption); } /* an h3, but a caption */
   body:not([data-layout="orbit"]) :is(.card-sub, .meta-line, .count, .nav-clock-date) { font-weight: var(--fw-meta); }
 }
 

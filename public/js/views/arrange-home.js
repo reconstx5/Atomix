@@ -201,7 +201,7 @@ export async function render(el, params, query) {
             ]),
           ),
       },
-      household ? { label: 'Web app', icon: 'plus', href: '#/settings/server#home-screen' } : null,
+      household ? { label: 'Web app', icon: 'plus', href: '#/settings/server/home' } : null,
     ]);
   }
 
@@ -223,7 +223,7 @@ export async function render(el, params, query) {
             },
           })
         : null,
-      button('Done', { icon: 'check', variant: 'ghost', href: household ? '#/settings/server' : '#/' }),
+      button('Done', { icon: 'check', variant: 'ghost', href: household ? '#/settings/server/home' : '#/' }),
     );
   }
 

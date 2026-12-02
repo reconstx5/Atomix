@@ -9,6 +9,8 @@
 // The made-up /api/libraries also feeds the menus (the nav lists all seven libraries, for every person: no per-person
 // filtering here). Never runs against the live server (:8787).
 
+import { SECTIONS } from '../public/js/settings-rules.js';
+
 export const BASE = process.env.BASE;
 
 /** Stop (exit 2) when BASE is unset or is the live server. */
@@ -28,13 +30,16 @@ const DAY = 24 * HOUR;
 const ago = (ms) => FIXED_NOW - ms;
 
 /**
- * The pages compare.mjs captures: `who` is admin (dallas), viewer (guest) or kids (guest's Kids profile, from
- * item-users.mjs). `variant` is passed to routeSettings. The two `-alt` pages (and viewer-profile) show the other
- * state of the cards that have two: an idle dashboard, the HTTPS card busy with a sentence, no cast devices, and the
- * Profile cards with nothing in them.
+ * The pages compare.mjs captures. Profile and Server: the bare tab (a phone's section list; a desktop's first section)
+ * and each section at its own address (`sectionPages`). The other tabs: one page each. `who` is admin (dallas), viewer
+ * (guest) or kids (guest's Kids profile, from item-users.mjs). `variant` is passed to routeSettings. The `-alt` pages
+ * (and viewer-profile's) show the other state of the cards that have two: an idle dashboard, the HTTPS card busy with a
+ * sentence, no cast devices, and the Profile cards with nothing in them.
  */
+const sectionPages = (name, tab, rest, only = SECTIONS[tab].map((s) => s.id)) => only.map((id) => ({ name: `${name}-${id}`, path: `#/settings/${tab}/${id}`, ...rest }));
 export const SETTINGS_PAGES = [
   { name: 'admin-profile', who: 'admin', path: '#/settings/profile' },
+  ...sectionPages('admin-profile', 'profile', { who: 'admin' }),
   { name: 'admin-household', who: 'admin', path: '#/settings/profiles' },
   { name: 'admin-dashboard', who: 'admin', path: '#/settings/dashboard' },
   { name: 'admin-libraries', who: 'admin', path: '#/settings/libraries' },
@@ -43,14 +48,17 @@ export const SETTINGS_PAGES = [
   { name: 'admin-live', who: 'admin', path: '#/settings/live' },
   { name: 'admin-activity', who: 'admin', path: '#/settings/activity' },
   { name: 'admin-server', who: 'admin', path: '#/settings/server' },
+  ...sectionPages('admin-server', 'server', { who: 'admin' }),
   { name: 'viewer-profile', who: 'viewer', path: '#/settings/profile', variant: { alt: true } },
+  ...sectionPages('viewer-profile', 'profile', { who: 'viewer', variant: { alt: true } }),
   { name: 'viewer-household', who: 'viewer', path: '#/settings/profiles' },
   { name: 'kids-profile', who: 'kids', path: '#/settings/profile' },
+  ...sectionPages('kids-profile', 'profile', { who: 'kids' }),
   { name: 'admin-libraries-none', who: 'admin', path: '#/settings/libraries', variant: { noLibraries: true } },
   { name: 'admin-plugins-none', who: 'admin', path: '#/settings/plugins', variant: { noPlugins: true } },
-  { name: 'admin-server-castoff', who: 'admin', path: '#/settings/server', variant: { castOff: true } },
+  { name: 'admin-server-castoff', who: 'admin', path: '#/settings/server/casting', variant: { castOff: true } },
   { name: 'admin-dashboard-alt', who: 'admin', path: '#/settings/dashboard', variant: { alt: true } },
-  { name: 'admin-server-alt', who: 'admin', path: '#/settings/server', variant: { alt: true } },
+  ...sectionPages('admin-server-alt', 'server', { who: 'admin', variant: { alt: true } }, ['https', 'casting']),
 ];
 
 // ---------------- The made-up household ----------------

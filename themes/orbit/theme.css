@@ -540,24 +540,32 @@ input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
 @media (hover: hover) and (pointer: fine) { .mbtn-play:hover { background: var(--focus-bg); color: var(--focus-fg); } }
 .mbtn:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring); }
 
-/* ---------- Settings: sections on the left, options in glass groups ---------- */
+/* ---------- Settings: the app's frame (app.css) with Orbit's type and heights, options in glass groups ---------- */
 .page-head { padding: 0 var(--gutter) calc(26 * var(--px)); gap: calc(20 * var(--px)); }
 .page-head h1 { font-size: var(--t-page); }
 .page-head .count { font-size: var(--t-meta); color: var(--text-dim); margin-top: calc(8 * var(--px)); }
-/* The side list of sections is for wide screens; phones and portrait screens get a chip row (orbit.css). */
-@media (min-width: 1000px) and (orientation: landscape) {
-  .settings-layout { grid-template-columns: calc(300 * var(--px)) minmax(0, 1fr); gap: calc(40 * var(--px)); }
-  .settings-tabs { gap: calc(6 * var(--px)); top: 0; }
-}
-.settings-tab { min-height: max(44px, calc(64 * var(--px))); padding: 0 calc(22 * var(--px)); gap: calc(14 * var(--px)); border-radius: var(--pill); font-size: var(--t-body); font-weight: 600; color: rgba(255, 255, 255, 0.82); }
-@media (hover: hover) and (pointer: fine) { .settings-tab:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); } }
-.settings-tab[aria-current="page"] { background: rgba(255, 255, 255, 0.12); color: var(--text); box-shadow: none; }
-.settings-tab:focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring), 0 calc(10 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, 0.35); }
-.settings-content { max-width: calc(1200 * var(--px)); }
+.settings-tab { min-height: max(44px, calc(64 * var(--px))); padding: 0 calc(18 * var(--px)); gap: calc(10 * var(--px)); border-radius: var(--pill); font-size: var(--t-body); font-weight: 600; }
+.settings-tab::after { margin: 0 calc(10 * var(--px)); } /* clear of the pill's round ends */
+.settings-tab-label { padding-left: calc(18 * var(--px)); font-size: var(--t-caption); }
+@media (min-width: 861px) { .set-rail-item { min-height: max(44px, calc(64 * var(--px))); } }
+:is(.settings-tab, .set-rail-item):focus-visible { background: var(--focus-bg); color: var(--focus-fg); box-shadow: var(--ring), 0 calc(10 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, 0.35); }
+.settings-content { --rail-w: max(220px, calc(300 * var(--px))); } /* Orbit's own column, growing with its type */
+.set-rail-name, .set-back { font-size: var(--t-body); }
+.set-rail-sub { font-size: var(--t-caption); }
+.set-rail-item:focus-visible .set-rail-sub { color: inherit; }
+.set-sec > h2 { font-size: var(--t-section); }
+.set-lede { font-size: var(--t-body); }
+/* Setting rows on Orbit's glass, as its panels. */
+.set-block-title { font-size: var(--t-caption); }
+.set-rows { border: 0; border-radius: var(--radius-lg); background: var(--glass-panel); box-shadow: inset 0 0 0 1px var(--glass-panel-edge); }
+.set-row { padding: max(var(--space-3), calc(16 * var(--px))) max(var(--space-4), calc(34 * var(--px))); }
+.set-row-label, .accent-strip-play { font-size: var(--t-body); }
+.set-row-hint, .set-row-note { font-size: var(--t-meta); }
+.accent-strip-new { font-size: var(--t-caption); }
 .panel { padding: calc(34 * var(--px)); margin-bottom: calc(24 * var(--px)); border: 0; border-radius: var(--radius-lg); background: var(--glass-panel); box-shadow: inset 0 0 0 1px var(--glass-panel-edge); }
 .panel .panel { background: rgba(255, 255, 255, 0.05); }
 .panel > h2 { font-size: var(--t-section); margin-bottom: calc(22 * var(--px)); }
-.theme-grid { grid-template-columns: repeat(auto-fill, minmax(max(130px, calc(230 * var(--px))), 1fr)); gap: calc(18 * var(--px)); }
+.theme-grid { gap: calc(18 * var(--px)); }
 .theme-card { position: relative; padding: calc(14 * var(--px)); gap: calc(6 * var(--px)); border: 0; border-radius: var(--radius-lg); background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px var(--glass-panel-edge); transition: transform var(--select); }
 /* The theme in use: a white edge and an accent dot (the accent never marks the selection itself). */
 .theme-card[aria-checked="true"] { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7); }

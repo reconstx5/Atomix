@@ -68,7 +68,7 @@ async function oneRun() {
     }, { id: status.profile.id });
     await routeSettings(page);
     let apiRequests = 0;
-    page.on('request', (r) => { if (/\/api\//.test(r.url())) apiRequests++; });
+    page.on('request', (r) => { if (/\/api\//.test(r.url()) && !/\/api\/cast\/sessions\/current/.test(r.url())) apiRequests++; }); // the app's own 5 s cast poll, on every page, aside
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 
@@ -147,16 +147,15 @@ async function oneRun() {
         if (!(await load('#/settings/profile', 'main h1'))) return NA;
         if (await NEW()) {
           if (!(await load('#/settings/profile/appearance', '.accent-swatch', 8000))) return NA;
-        } else {
-          if (!(await has('.accent-swatch'))) return NA;
-          out.switch = []; out.switchBack = [];
-          for (let i = 0; i < 5; i++) {
-            out.switch.push(rnd(await switchTo(...TODAY_OUT))); await sleep(800);
-            out.switchBack.push(rnd(await switchTo(...TODAY_BACK))); await sleep(800);
-          }
-          out.switchFrames = await measured(async () => { for (const t of [TODAY_OUT, TODAY_BACK]) { await switchTo(...t); await sleep(600); } });
-          out.switchMedian = median(out.switch); out.switchBackMedian = median(out.switchBack);
+        } else if (!(await has('.accent-swatch'))) return NA;
+        // the tab switch is the same two presses in both layouts
+        out.switch = []; out.switchBack = [];
+        for (let i = 0; i < 5; i++) {
+          out.switch.push(rnd(await switchTo(...TODAY_OUT))); await sleep(800);
+          out.switchBack.push(rnd(await switchTo(...TODAY_BACK))); await sleep(800);
         }
+        out.switchFrames = await measured(async () => { for (const t of [TODAY_OUT, TODAY_BACK]) { await switchTo(...t); await sleep(600); } });
+        out.switchMedian = median(out.switch); out.switchBackMedian = median(out.switchBack);
         out.accentWalk = await walk('.accent-swatch', 'ArrowRight', 9); out.accentEnd = await focusName();
         out.rowWalk = await walk('.accent-swatch', 'ArrowDown', 15); out.rowEnd = await focusName();
         return out;

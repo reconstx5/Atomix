@@ -1,7 +1,7 @@
 // Stats: Settings → Profile's card (this profile's hours, top lists and the day × hour grid, a component) and
 // Dashboard → Household (every profile's hours, for admins, a component too).
 import { html, useState, useRef, useEffect } from '../ui.js';
-import { useRovingRadios } from '../ui/forms.js';
+import { useRovingRadios, SettingGroup, SettingRow } from '../ui/forms.js';
 import { api } from '../api.js';
 import { statsAnswer, householdStatsAnswer } from '../settings-rules.js';
 import { Spinner, EmptyNote, couldnt } from '../ui/basics.js';
@@ -45,13 +45,12 @@ export function StatsCard() {
     setRange(v);
     load(v);
   };
-  return html`<section class="panel stats-card">
-    <h2>Stats</h2>
+  return html`<${SettingGroup} class="stats-card"><${SettingRow} wide>
     <div role="radiogroup" class="smart-media" aria-label="Stats for" ref=${group}>
       ${RANGES.map(([v, label]) => html`<button key=${v} type="button" role="radio" class="chip-radio" aria-checked=${String(v === range)} data-v=${v} onClick=${() => pick(v)}>${label}</button>`)}
     </div>
     <div class="stack">${shown?.error ? html`<${EmptyNote} ...${couldnt('your stats', shown.error, { retry: () => ((refocus.current = true), load(shown.range)) })} />` : shown ? html`<${Stats} range=${shown.range} s=${shown.stats} />` : null}</div>
-  </section>`;
+  <//><//>`;
 }
 
 function TopList({ title, items }) {

@@ -44,7 +44,7 @@ await browser.close();
   const old = await open({ width: 1366, height: 768, theme: 'midnight' });
   await setPrefs(old.context, { glass: null, reduceEffects: true });
   await go(old.page, '#/settings');
-  const chosen = await old.page.evaluate(() => document.querySelector('[role="radiogroup"][aria-label="Glass"] [aria-checked="true"]')?.textContent.trim());
+  const chosen = await old.page.getByRole('radiogroup', { name: 'Glass', exact: true }).getByRole('radio', { checked: true }).textContent({ timeout: 5000 }).then((x) => x.trim(), () => null);
   check('reduceEffects: true shows Solid chosen', /^Solid/.test(chosen || ''), String(chosen));
   check('reduceEffects: true still sets html.reduce-effects', await old.page.evaluate(() => document.documentElement.classList.contains('reduce-effects')));
   await setPrefs(old.context, { reduceEffects: null });
@@ -55,7 +55,7 @@ for (const theme of THEMES) {
   const t = await open({ width: 1366, height: 768, theme });
   await setPrefs(t.context, { glass: null });
   await go(t.page, '#/settings');
-  const n = await t.page.evaluate(() => document.querySelectorAll('[role="radiogroup"][aria-label="Glass"] [role="radio"]').length);
+  const n = await t.page.getByRole('radiogroup', { name: 'Glass', exact: true }).getByRole('radio').count();
   check(`${theme}: Settings offers three Glass choices`, n === 3, String(n));
   check(`${theme}: html[data-glass] set`, Boolean(await t.page.evaluate(() => document.documentElement.dataset.glass)));
   await t.browser.close();

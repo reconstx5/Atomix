@@ -180,7 +180,7 @@ const CASES = {
     },
   },
   m07: {
-    hash: '#/settings/profile',
+    hash: '#/settings/profile/apps',
     routes: (page) => routeSettings(page, { alt: true }),
     at: (page) => page.locator('main .music-apps'),
     title: 'No app passwords yet',
@@ -385,7 +385,7 @@ const CASES = {
       const BLOCKS = [
         { kind: 'a main page load', routes: routeItems, hash: '#/lists', path: /\/api\/lists$/, title: "Couldn't load this page", back: (p) => main(p).getByRole('heading', { level: 1 }).first() },
         { kind: 'a Settings tab', routes: routeSettings, hash: '#/settings/plugins', path: /\/api\/admin\/plugins$/, title: "Couldn't load the plugins", back: (p) => main(p).getByText(/Plugins live in the plugins folder/) },
-        { kind: 'a card', focus: true, routes: routeSettings, hash: '#/settings/profile', path: /\/api\/me\/stats/, title: "Couldn't load your stats", at: (p) => p.locator('main .stats-card'), back: (p) => p.locator('main .stats-card [role=radiogroup]') },
+        { kind: 'a card', focus: true, routes: routeSettings, hash: '#/settings/profile/stats', path: /\/api\/me\/stats/, title: "Couldn't load your stats", at: (p) => p.locator('main .stats-card'), back: (p) => p.locator('main .stats-card [role=radiogroup]') },
         { kind: 'a title page', routes: routeItems, hash: '#/item/900003', path: /\/api\/items\/900003(\?|$)/, title: "Couldn't load this page", back: (p) => main(p).getByRole('heading', { level: 1 }).first() },
         { kind: 'recordings', focus: true, routes: routeLive, live: true, hash: '#/live/recordings', path: /\/api\/live\/recordings$/, title: "Couldn't load the recordings", back: (p) => main(p).getByRole('heading', { name: 'Recordings', exact: true }) },
         { kind: 'search', focus: true, routes: routeItems, hash: '#/search?q=harbour', path: /\/api\/search(\?|$)/, title: "Couldn't load your results", back: (p) => p.locator('main .search-results') },

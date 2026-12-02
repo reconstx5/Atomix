@@ -2,7 +2,7 @@
 // screen (the household's default and its web apps). Both are components; the web-app dialog's body is still elements.
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../ui.js';
 import { Button } from '../ui/basics.js';
-import { Panel, RowActions } from '../ui/forms.js';
+import { RowActions, SettingGroup, SettingRow } from '../ui/forms.js';
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { toast, openDialog, field, confirmDialog } from '../components.js';
@@ -39,13 +39,13 @@ export function HomeCard() {
     await api.del('/api/home/layout');
     setStatus('reset');
   };
-  return html`<${Panel} title="Home screen" id="home-screen">
+  return html`<${SettingGroup} id="home-screen"><${SettingRow} wide>
     <p class="muted">${HOME_STATUS[status]}</p>
     <div class="actions" ref=${actions}>
       <${Button} label="Arrange home" icon="edit" href="#/arrange-home" />
       ${status === 'profile' ? html`<${Button} label="Reset to household" icon="refresh" variant="ghost" onClick=${reset} />` : null}
     </div>
-  <//>`;
+  <//><//>`;
 }
 
 /** The web-app dialog (Add, or Edit `existing`): its body is still built as elements. The name typed on "ok", else null. */
@@ -72,13 +72,12 @@ async function appDialog(existing) {
 }
 
 /**
- * Server → Home screen: the household's arrangement and the web apps (shortcut tiles to sites with no API). `apps` is
- * the list the tab loaded; after a change the card reads the list again itself (a failure says so and keeps the rows).
+ * The web apps as the Server tab holds them: `first`, the list it loaded, then what refresh() reads after a change (a
+ * failure says so and keeps the rows). `focus`: the name whose row refresh() was asked to focus, when that is done.
  */
-export function HouseholdHome({ apps: first }) {
+export function useWebApps(first) {
   const [apps, setApps] = useState(first);
   const [focus, setFocus] = useState(null);
-  const list = useRef(null);
   const ask = useLatest();
   async function refresh(focusName) {
     const current = ask();
@@ -91,9 +90,20 @@ export function HouseholdHome({ apps: first }) {
       if (current()) toast(loadFailedToast(err, WHAT.server), { type: 'error' });
     }
   }
+  return { apps, focus, refresh };
+}
+
+/**
+ * Server → Home screen: the household's arrangement and the web apps (shortcut tiles to sites with no API). `home`:
+ * useWebApps()'s.
+ */
+export function HouseholdHome({ home }) {
+  const { apps, focus, refresh } = home;
+  const list = useRef(null);
+  const seen = useRef(focus); // one from before this was on the page moves no focus
   // After a dialog's "ok": the first button of the row whose text starts with the name typed, as today.
   useLayoutEffect(() => {
-    if (focus) [...list.current.querySelectorAll('.webapp-row')].find((r) => r.textContent.startsWith(focus.name))?.querySelector('button')?.focus();
+    if (focus !== seen.current) [...list.current.querySelectorAll('.webapp-row')].find((r) => r.textContent.startsWith(focus.name))?.querySelector('button')?.focus();
   }, [focus]);
   async function edit(existing) {
     const name = await appDialog(existing);
@@ -108,10 +118,10 @@ export function HouseholdHome({ apps: first }) {
     }
     refresh();
   }
-  return html`<${Panel} title="Home screen" id="home-screen">
-    <p class="muted">The arrangement every profile starts with. A profile that changes its own Home keeps its changes; Reset to household brings this one back.</p>
+  return html`<${SettingGroup} id="home-screen"><${SettingRow} wide hint="The arrangement every profile starts with. A profile that changes its own Home keeps its changes; Reset to household brings this one back. Saves on its own.">
     <div class="actions"><${Button} label="Arrange the household’s Home" icon="edit" href="#/arrange-home?scope=household" /></div>
-    <h3>Web apps</h3>
+  <//><//>
+  <${SettingGroup} title="Web apps"><${SettingRow} wide hint="Saves on its own.">
     <ul class="webapp-list" role="list" ref=${list}>
       ${apps.length
         ? apps.map(
@@ -130,5 +140,5 @@ export function HouseholdHome({ apps: first }) {
         : html`<li class="muted">No web apps yet. A web app is a tile on Home that opens a site (one with no Atomix add-on) in a new tab.</li>`}
     </ul>
     <div class="actions"><${Button} label="Add a web app" icon="plus" onClick=${() => edit(null)} /></div>
-  <//>`;
+  <//><//>`;
 }

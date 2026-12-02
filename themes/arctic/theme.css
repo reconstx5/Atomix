@@ -219,10 +219,11 @@ html.kbd .card:focus-visible .card-art { transform: scale(1.07); }
 .panel .panel { background: var(--surface-2); }
 .dialog { background: rgba(28, 31, 35, 0.97); border: 1px solid rgba(238, 241, 244, 0.1); }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.62); }
-.settings-tab { border-radius: 999px; padding: 10px 16px; }
-.settings-tab[aria-current="page"] { background: rgba(238, 241, 244, 0.1); box-shadow: none; }
+.settings-layout { --ring-room: calc(var(--focus-offset) + var(--focus-width) + 5px); } /* its halo below */
+.settings-tab { border-radius: 999px; }
 .settings-tab[aria-current="page"] .icon { color: var(--tint); }
-.settings-tab:focus-visible { background: var(--focus); color: var(--focus-text); box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
+.set-rail-item:focus-visible .set-rail-sub { color: inherit; }
+:is(.settings-tab, .set-rail-item):focus-visible { background: var(--focus); color: var(--focus-text); box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
 .season-tab { border-radius: var(--button-radius); border-color: rgba(238, 241, 244, 0.2); }
 .season-tab:focus-visible { background: var(--focus); color: var(--focus-text); box-shadow: var(--focus-halo-ring), 0 0 0 calc(var(--focus-offset) + var(--focus-width) + 5px) var(--halo); }
 .episode:focus-within { background: rgba(238, 241, 244, 0.06); }
