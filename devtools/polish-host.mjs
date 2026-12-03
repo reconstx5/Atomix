@@ -212,9 +212,19 @@ async function savebar() {
       try {
         await s.context.addInitScript(() => {
           window.__shifts = [];
-          new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__shifts.push({ t: e.startTime, v: e.value, by: e.sources?.map((x) => x.node?.className || x.node?.nodeName).join(',') }); }).observe({ type: 'layout-shift', buffered: true });
+          new PerformanceObserver((l) => {
+            for (const e of l.getEntries()) {
+              const src = e.sources || [];
+              // words: the only thing that moved is the bar's own sentence (see "The longest sentence" below)
+              window.__shifts.push({ t: e.startTime, v: e.value, by: src.map((x) => x.node?.className || x.node?.nodeName).join(','), words: src.length > 0 && src.every((x) => x.node?.matches?.('.save-text > span')) });
+            }
+          }).observe({ type: 'layout-shift', buffered: true });
         });
         // The longest sentence (three sections; then its own words, every field of them changed): nothing moves, the bar is no higher.
+        // The sentence itself may move: it is centred in a box as high as the longest one, so a sentence that gains a line
+        // is re-centred (half a line up) as its words change. That is the words being rewritten, not the page moving, and it
+        // stays (Dallas, 3 Dec 2026: a top-aligned sentence sits off the buttons' middle). A shift whose every source is the
+        // sentence is left out here; the bar's box is held to its height below, and any other source still fails.
         {
           const at = `the longest sentence @ ${name}, ${theme}`;
           await visit(s.page, '#/settings/server/playback');
@@ -229,7 +239,7 @@ async function savebar() {
             if ((await first.getAttribute('type')) === 'checkbox') await first.evaluate((e) => e.click());
             else await first.fill('61');
             await s.page.waitForTimeout(400);
-            seen.push([await room(), await s.page.evaluate((t) => window.__shifts.filter((x) => x.t >= t), t)]);
+            seen.push([await room(), await s.page.evaluate((t) => window.__shifts.filter((x) => x.t >= t && !x.words), t)]);
           }
           const said = await s.page.locator('.save-text').innerText();
           verify(`S03-11 ${at}`, said === 'You changed 3 settings in Playback and transcoding, Background tasks and Online extras.' && seen.every(([h, sh]) => Math.abs(h - h0) < 0.6 && !sh.length), `${h0} high, shift 0`, `"${said}" ${JSON.stringify(seen)}`);
