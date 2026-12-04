@@ -4,8 +4,9 @@
 // test/device-rules.test.js); app.js reads the browser and paints html[data-device="tv"].
 
 // TV platforms and boxes by what their browsers say about themselves (Google TV and Chromecast, Android TV sets and
-// boxes, Fire TV's AFT… models, Samsung Tizen, LG webOS, Hisense VIDAA, HbbTV sets and other "Smart TV" browsers).
-const TV_UA = /Android TV|Google ?TV|Chromecast|CrKey|SMART-?TV|SmartTV|Tizen|Web0S|webOS\.TV|NetCast|HbbTV|BRAVIA|\bAFT[A-Z0-9]{1,6}\b|VIDAA|Opera TV|Roku|AQUOS|Viera|PhilipsTV|MIBOX|Mi ?Box|\bTV Safari\b/i;
+// boxes, Fire TV's AFT… models, Samsung Tizen, LG webOS, Hisense VIDAA, HbbTV sets and other "Smart TV" browsers), and
+// the Atomix TV launcher's own web view (AtomixLauncher/…), whose TV model name says nothing about being a TV.
+const TV_UA = /AtomixLauncher\/|Android TV|Google ?TV|Chromecast|CrKey|SMART-?TV|SmartTV|Tizen|Web0S|webOS\.TV|NetCast|HbbTV|BRAVIA|\bAFT[A-Z0-9]{1,6}\b|VIDAA|Opera TV|Roku|AQUOS|Viera|PhilipsTV|MIBOX|Mi ?Box|\bTV Safari\b/i;
 
 /**
  * env: { userAgent, noPointer (matchMedia('(any-pointer: none)')), touchPoints (navigator.maxTouchPoints) }.
