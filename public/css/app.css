@@ -1669,6 +1669,7 @@ html.has-mini .cast-pill { bottom: calc(var(--mini-h) + 14px); }
 .together-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: rgba(255, 255, 255, 0.35); } /* raw: over video: the player is the same dark glass and white in every theme */
 .together-member.is-ready .together-dot { background: #62e3ae; } /* raw: over video: the player is the same dark glass and white in every theme */
 .together-news { margin: 0; font-size: 0.95em; }
+.together-strip[hidden] { display: none; } /* v0.32: the strip lays itself out as a grid, which beat [hidden]: the empty strip showed as a dark dot over every video */
 .together-strip .btn { justify-self: start; }
 .player[data-controls="hidden"] .together-strip { opacity: 0.85; }
 .together-code { font-size: clamp(2.2rem, 7vw, 3.4rem); letter-spacing: 0.12em; font-weight: 700; text-align: center; margin: 0.25rem 0; font-variant-numeric: tabular-nums; } /* off-scale: Watch together code digits, a display size; rem: grows with the root text size (the Text size setting, and Orbit's root of 22 × --px) */
