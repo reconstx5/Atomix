@@ -59,6 +59,9 @@ browser on your PC, your home network, or the internet from your own VPS.
 Other devices on your network can use the "Network" address printed in the terminal
 (Windows may ask to allow Node.js through the firewall — allow it on private networks).
 
+To restart Atomix (after a `git pull`, say), press **R** in the window it runs in: it stops cleanly and starts again
+in the same window. **Ctrl+C** stops it. R works when Atomix was started with `start-windows.bat` or `start.sh`.
+
 ### Get posters and descriptions
 
 Create a free account at [themoviedb.org](https://www.themoviedb.org), go to **Settings → API**, and paste either the
