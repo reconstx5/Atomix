@@ -10,6 +10,9 @@ if (major < 22 || (major === 22 && minor < 13)) {
 }
 
 const { createApp, STOP_GRACE_MS } = await import('./src/app.js');
+const { listenForKeys, RESTART_EXIT_CODE } = await import('./src/console-keys.js');
+// start-windows.bat and start.sh set this: they start Atomix again when it exits to restart.
+const restartable = process.env.ATOMIX_RESTARTABLE === '1';
 
 let app;
 try {
@@ -25,7 +28,8 @@ try {
     }
   }
   console.log(`\n  Atomix ${app.core.version} is running\n\n${lines.join('\n')}\n`);
-  console.log(`  Data folder: ${app.config.dataDir}\n  Press Ctrl+C to stop.\n`);
+  const keys = listenForKeys({ restartable, onStop: () => shutdown('Ctrl+C'), onRestart: () => shutdown('R', RESTART_EXIT_CODE) });
+  console.log(`  Data folder: ${app.config.dataDir}\n  ${keys && restartable ? 'Press R to restart, Ctrl+C to stop.' : 'Press Ctrl+C to stop.'}\n`);
 } catch (err) {
   if (err.code === 'EADDRINUSE') {
     console.error(`Port ${err.port} is already in use. Stop the other program or set ATOMIX_PORT to another port.`);
@@ -36,16 +40,16 @@ try {
 }
 
 let stopping = false;
-async function shutdown(signal) {
+async function shutdown(signal, code = 0) {
   if (stopping) process.exit(1);
   stopping = true;
-  console.log(`\n${signal} received, shutting down…`);
-  const force = setTimeout(() => process.exit(0), STOP_GRACE_MS); // joins under way get their 10 s
+  console.log(code === RESTART_EXIT_CODE ? '\nRestarting Atomix…' : `\n${signal} received, shutting down…`);
+  const force = setTimeout(() => process.exit(code), STOP_GRACE_MS); // joins under way get their 10 s
   force.unref();
   try {
     await app.stop();
   } finally {
-    process.exit(0);
+    process.exit(code);
   }
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

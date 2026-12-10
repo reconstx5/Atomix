@@ -13,9 +13,12 @@
 import { pickTransition } from './motion-rules.js';
 import { motionLevel } from './motion.js';
 import { backdropLayer, backdropShowing, backdropReady } from './backdrop.js';
+import { tvDevice } from './device.js';
 
 const root = () => document.documentElement;
-const supported = () => typeof document !== 'undefined' && typeof document.startViewTransition === 'function';
+// v0.32: not on a TV. A view transition snapshots the whole screen, old and new, and a TV's GPU drops frames all through
+// it (measured: 25-30 frames per open against 1-4); there the page comes in with the plain fade instead.
+const supported = () => typeof document !== 'undefined' && typeof document.startViewTransition === 'function' && !tvDevice();
 const visible = (el) => {
   if (!el?.isConnected) return false;
   const r = el.getBoundingClientRect();

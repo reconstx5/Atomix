@@ -20,5 +20,12 @@ if errorlevel 1 (
   echo.
 )
 start "" cmd /c "timeout /t 3 >nul & start http://localhost:8787"
+REM R in this window restarts Atomix: it exits with 75 and starts again here (also after a git pull).
+set ATOMIX_RESTARTABLE=1
+:run
 node --disable-warning=ExperimentalWarning server.js
+if "%errorlevel%"=="75" (
+  echo.
+  goto run
+)
 pause

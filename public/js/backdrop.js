@@ -7,6 +7,8 @@ import { h } from './dom.js';
 import { ambientColour, envTint } from './tint.js';
 import { coverRect } from './orbit-rules.js';
 import { focusSetsBackdrop } from './focus-backdrop-rules.js';
+import { backdropWidth } from './device-rules.js';
+import { tvDevice } from './device.js';
 
 const layer = h('div', { class: 'backdrop', 'aria-hidden': 'true' });
 const imgs = [h('img', { alt: '', decoding: 'async' }), h('img', { alt: '', decoding: 'async' })];
@@ -116,14 +118,19 @@ export function setBackdrop(url) {
   const next = imgs[1 - front];
   next.onload = () => {
     if (my !== token) return;
-    setTint(tintOf(next));
-    paintEnvironment(next);
-    next.classList.add('is-on');
-    imgs[front].classList.remove('is-on');
-    front = 1 - front;
-    layer.classList.add('has-art');
-    // Loaded is not yet decoded: ready once the picture can be painted (a failed decode still has the loaded one).
-    (next.decode ? next.decode() : Promise.resolve()).catch(() => {}).then(() => settle(my === token));
+    // v0.32: decoded first (off the main thread), then its colour read and the picture shown. Reading the colour of a
+    // picture not yet decoded decodes all of it on the main thread: on a TV's chip a stall on every press that changes
+    // the backdrop. Ready once the picture can be painted (a failed decode still has the loaded one).
+    (next.decode ? next.decode() : Promise.resolve()).catch(() => {}).then(() => {
+      if (my !== token) return settle(false); // another picture was asked for meanwhile: it uses this img now
+      setTint(tintOf(next));
+      paintEnvironment(next);
+      next.classList.add('is-on');
+      imgs[front].classList.remove('is-on');
+      front = 1 - front;
+      layer.classList.add('has-art');
+      settle(true);
+    });
   };
   next.onerror = () => {
     settle(false);
@@ -132,7 +139,8 @@ export function setBackdrop(url) {
   // v0.24 (Orbit): a copy the size of the screen; the hero's picture comes first.
   const orbit = document.body?.dataset.layout === 'orbit';
   if (orbit) next.fetchPriority = 'high';
-  next.src = sizedAttrs(url, 'backdrop', { orbit, width: window.innerWidth * (window.devicePixelRatio || 1) }).src;
+  // v0.32: a TV is asked for at most a 1280-wide copy (device-rules.js).
+  next.src = sizedAttrs(url, 'backdrop', { orbit, width: backdropWidth({ width: window.innerWidth, dpr: window.devicePixelRatio, tv: tvDevice() }) }).src;
 }
 
 /** Called by the router: views that don't set a backdrop get a plain one. */

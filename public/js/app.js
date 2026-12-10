@@ -19,6 +19,7 @@ import { sync, keepSnapshot, readSnapshot, forgetSnapshot } from './offline/sync
 import { watchState, notifyState } from './state-events.js';
 import { mountView } from './screen.js';
 import { applyMotion } from './motion.js';
+import { tvDevice } from './device.js';
 import { glassMode, contrastMode, textScale, orderLibraries, movePinned, effectsReduced, oledMode, currentInMore } from './appearance-rules.js';
 import { historyStep } from './motion-rules.js';
 import { focusNowStep, focusMoved } from './focus-now-rules.js';
@@ -275,7 +276,8 @@ const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches:
 const appearanceQueries = { tv: mq(TV_QUERY), reducedTransparency: mq('(prefers-reduced-transparency: reduce)'), contrastMore: mq('(prefers-contrast: more)') };
 const blurSupported = () => typeof CSS !== 'undefined' && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'));
 /** What this device does to Glass (glassMode's env without More contrast); Settings says why a choice is locked. */
-export const glassEnv = () => ({ tv: appearanceQueries.tv.matches, backdropFilter: blurSupported(), reducedTransparency: appearanceQueries.reducedTransparency.matches });
+// v0.32: a TV's own browser counts too, whatever size it says its screen is (most say 960 × 540).
+export const glassEnv = () => ({ tv: appearanceQueries.tv.matches || tvDevice(), backdropFilter: blurSupported(), reducedTransparency: appearanceQueries.reducedTransparency.matches });
 let appearanceWatched = false;
 let currentTheme = null; // the theme applyTheme last applied, for re-applying the appearance when the device changes
 function applyAppearance(prefs, theme = currentTheme) {
@@ -288,6 +290,7 @@ function applyAppearance(prefs, theme = currentTheme) {
   html.style.setProperty('--text-scale', String(textScale(prefs)));
   const glass = glassMode(prefs, { ...glassEnv(), contrastMore: contrast === 'more' });
   html.dataset.glass = glass;
+  if (tvDevice()) html.dataset.device = 'tv'; // v0.32: lighter effects on a TV (device-rules.js)
   html.classList.toggle('reduce-effects', effectsReduced(prefs)); // the profile's own choice: card motion stops its sheen and clips
   if (!appearanceWatched) {
     appearanceWatched = true;

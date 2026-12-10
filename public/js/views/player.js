@@ -183,6 +183,7 @@ export async function render(el, params, query) {
   let hideTimer = null;
   let rafId = 0;
   let retried = false;
+  let mustConvert = false; // v0.32: this browser couldn't decode the original: every later stream of this title is converted
   let upNextTimer = null;
   let item = null;
   let lastReported = 0;
@@ -389,6 +390,7 @@ export async function render(el, params, query) {
   }
 
   async function startSession(start, { forceTranscode = false, resume = false } = {}) {
+    forceTranscode = forceTranscode || mustConvert; // a seek, an audio or quality change after the fallback stays converted
     startedAt = performance.now();
     errorEl.hidden = true;
     spinnerEl.hidden = false;
@@ -691,6 +693,7 @@ export async function render(el, params, query) {
     mediaErrors.push(`${label} (${session?.delivery || '?'}): error ${code ?? '?'}${video.error?.message ? ` — ${video.error.message}` : ''}`); // message: the browser's own words, shown as "Details" under the Couldn't title
     if (!isSource && session && !retried && session.mode !== 'transcode') {
       retried = true;
+      mustConvert = true;
       setNotice("This browser couldn't play the original, so the server is converting it.");
       startSession(currentTime(), { forceTranscode: true });
       return;

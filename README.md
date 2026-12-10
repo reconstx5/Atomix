@@ -35,6 +35,9 @@ browser on your PC, your home network, or the internet from your own VPS.
   - The **Arctic** looks (inspired by the Arctic: Zephyr – Reloaded and Arctic Horizon 2 Kodi skins) are still there.
 - **Customisable** — swappable themes (Orbit, Arctic, Arctic Side, Midnight, Harbour, Daylight, Obsidian), per-user accent colours, and a plugin system for new metadata sources, home-screen rows, API routes and Kodi-style add-on sources.
 - **10-foot UI** — arrow keys / TV remote navigation, Backspace for back, media keys in the player.
+  On a TV's own browser (Google TV, Android TV, Fire TV, Samsung, LG and other smart TVs, or a box with only a remote)
+  Atomix leaves out its heaviest effects so the remote stays quick: menus are solid rather than blurred glass (unless the
+  profile picked a Glass setting), pages fade in instead of the card-to-page morph, and the backdrop is a smaller copy.
 
 > Atomix is for media you own or have the right to share. If you open it up on the internet, only give
 > accounts to people allowed to watch that content.
@@ -55,6 +58,9 @@ browser on your PC, your home network, or the internet from your own VPS.
 
 Other devices on your network can use the "Network" address printed in the terminal
 (Windows may ask to allow Node.js through the firewall — allow it on private networks).
+
+To restart Atomix (after a `git pull`, say), press **R** in the window it runs in: it stops cleanly and starts again
+in the same window. **Ctrl+C** stops it. R works when Atomix was started with `start-windows.bat` or `start.sh`.
 
 ### Get posters and descriptions
 
