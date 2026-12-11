@@ -78,6 +78,9 @@ docker compose --profile https up -d
 
 Caddy fetches an HTTPS certificate automatically. Full walkthrough: [docs/DEPLOY.md](docs/DEPLOY.md).
 
+Or keep Atomix and your files on your PC and put a small VPS in front as its public address, so the people you give
+accounts to need nothing installed: [docs/DEPLOY.md → A VPS as a front door](docs/DEPLOY.md#4-a-vps-as-a-front-door-to-atomix-at-home).
+
 ---
 
 ## Organising your files

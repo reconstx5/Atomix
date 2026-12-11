@@ -69,3 +69,16 @@ test('loadConfig: a path set in the environment is left alone', () => {
   assert.equal(cfg.ffmpegPath, 'D:\\tools\\ffmpeg.exe');
   assert.equal(cfg.ffprobePath, 'C:\\found\\ffprobe.exe');
 });
+
+test('loadConfig: a settings file saved by Windows with a byte-order mark is read, not ignored', async () => {
+  const { loadConfig } = await import('../src/config.js');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { tempDir } = await import('./helpers.js');
+  const root = tempDir();
+  // PowerShell 5's Set-Content -Encoding UTF8 (and Notepad's "UTF-8 with BOM") put EF BB BF in front.
+  fs.writeFileSync(path.join(root, 'atomix.config.json'), '﻿{ "trustProxy": true, "port": 8899 }', 'utf8');
+  const cfg = loadConfig({ env: {}, root });
+  assert.equal(cfg.trustProxy, true);
+  assert.equal(cfg.port, 8899);
+});

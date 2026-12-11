@@ -42,7 +42,8 @@ const ENV_MAP = {
 
 function readJson(file) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    // Windows editors and PowerShell 5's Set-Content -Encoding UTF8 can put a byte-order mark first: JSON.parse refuses it.
+    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   } catch (err) {
     if (err.code !== 'ENOENT') console.error(`[config] Could not read ${file}: ${err.message}`);
     return {};
